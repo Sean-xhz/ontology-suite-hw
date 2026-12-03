@@ -23,7 +23,7 @@ Companion agents (`agents/`): ontology-vision-extractor (ingest I2 whole-page tr
 bash scripts/bootstrap.sh --run-tests
 
 # 2. Or run the acceptance battery alone (examples/ fictional carrier as fixture, zero side-effects)
-python3 scripts/run_suite_tests.py             # T0-T22, exit 0 = all pass
+python3 scripts/run_suite_tests.py             # T0-T29, exit 0 = all pass
 python3 scripts/run_suite_tests.py --skip-java # no-Java environment (degraded tier)
 
 # 3. Unified CLI facade (mechanical backbone; LLM orchestration stays external)
@@ -53,9 +53,9 @@ python3 scripts/ontology_cli.py <group> <action> [args...]
 |---|---|---|
 | **ingest** | `parse` / `assemble` | I1 heterogeneous-document mechanical parsing → prepared-state extraction feed pack (pure pip; vision transcription external via vision agent) / I3 mechanical assembly (single merged md per source, in-order/no-drop/image-embed conservation + self-check gate) |
 | **model** | `validate` / `consistency` / `topology` / `golden` / `patch` / `shapes` / `shacl` / `queries` / `diff` | L1+L2 validation / L3 consistency / S5 text topology / S6 golden cases / R2 incremental patch / R4 TTL→SHACL derivation / R4 instance data-integrity / D3c TTL→SPARQL Read query-template library / two-version TTL triple-level mechanical diff (named constructs + md comparison table) |
-| **review** | `extract` / `page` / `ingest` / `selftest` | dual-source extraction + supply / single-file review page / opinion-sheet feedback / E1-E14 self-test |
-| **simulate** | `signature` / `check` / `reason` / `ab-score` | compilation signature / instance zero-fabrication check / what-if materialization / A/B mechanical scoring |
-| **suite** | `test` / `doctor` | unified acceptance battery T0-T22 / read-only environment self-check |
+| **review** | `extract` / `page` / `ingest` / `selftest` | dual-source extraction + supply / single-file review page / opinion-sheet feedback / E1-E17 self-test |
+| **simulate** | `signature` / `check` / `reason` / `ab-score` / `quick-test` | compilation signature / instance zero-fabrication check / what-if materialization / A/B mechanical scoring / single-rule quick test (accepts requests exported from the review page) |
+| **suite** | `test` / `doctor` | unified acceptance battery T0-T29 / read-only environment self-check |
 
 **Thin-dispatch discipline**: each subcommand forwards remaining args verbatim to the underlying script (subprocess) and passes exit codes through — zero behavior change, scripts still run standalone, the CLI is just a convenience facade. Script paths are relative to the suite root (`__file__` auto-locates, cwd-independent); cross-skill imports are handled by each script's own relative `sys.path` shim. Unknown group/action or missing script = exit 2.
 
@@ -89,12 +89,12 @@ python3 scripts/ontology_cli.py <group> <action> [args...]
 
 ## Acceptance battery
 
-`python3 scripts/run_suite_tests.py` (T0-T22 orchestration, examples fictional carrier as fixture, all outputs land in a temporary directory zero side-effects, `--skip-java` degraded tier; exit 0/1/2). CI consumes the same entry.
+`python3 scripts/run_suite_tests.py` (T0-T29 orchestration, examples fictional carrier as fixture, all outputs land in a temporary directory zero side-effects, `--skip-java` degraded tier; exit 0/1/2). CI consumes the same entry.
 
 | # | Item | Coverage |
 |---|---|---|
 | T0 | py_compile | all scripts syntax |
-| T1 | review `self_test.py` | E1-E14 (E11-E14 = D2/D4 supply & export contract); `--runs` explicit, no-arg/bad-dir exit 2 |
+| T1 | review `self_test.py` | E1-E17 (E11-E14 = D2/D4 supply & export contract; E15 = IT-05 visual encoding, E16 = IT-08 quick-test, E17 = D4-乙 adapter); `--runs` explicit, no-arg/bad-dir exit 2 |
 | T2 | `run_golden_cases.py --check` | golden-case schema |
 | T3 | `validate_ontology.py` | L1+L2 structural validation |
 | T4 | `extract_signature.py` vs frozen signature | full JSON equality + double-run byte determinism |
@@ -103,7 +103,7 @@ python3 scripts/ontology_cli.py <group> <action> [args...]
 | T8 | `simulate_reason.py` materialization (Pellet) | inferred triples + rule attribution + zero-writeback assertion |
 | T9 | `closeout_check.py` | closeout completeness + sensitive scan |
 | T10 | brand-name grep contract | fictional carrier 0 hits |
-| T11 | `incremental_patch.py` (R2) | annotation/structural positives, L2 negative, regression flip, MAJOR-guard policy, sha mismatch, double-run determinism |
+| T11 | `incremental_patch.py` (R2) | annotation/structural positives, L2 negative, regression flip, MAJOR-guard policy, sha mismatch, double-run determinism, inherited membership, executable rule guards, subset vs. full regression |
 | T12 | `derive_shacl.py`+`validate_shacl.py` (R4) | derivation determinism + count anchors, conform positives, facet/cardinality/enum/hasKey negatives, check_instance complementarity dual, contract errors |
 | T13 | D2/D4 review-page end-to-end | supply→page tokens, five patch classes→R2 engine, sha12/bare-literal negatives, regression-flip G1, content-hash patch_id double-run, merge+supply isolation |
 | T14 | `parse_documents.py` (ingest I1) | four text formats schema + substrate/rendered, image direct-supply, contract errors, scanned-page whole-page render, double-run byte-equality, zero-writeback, boundary matrix, clean md, inventory ground truth, seam affordance prepared state |
@@ -115,6 +115,13 @@ python3 scripts/ontology_cli.py <group> <action> [args...]
 | T20 | builtin × engine support matrix | L2-SWRL-BUILTIN usage list (info level) + matrix doc existence |
 | T21 | load-bearing gate correctness regression | domain_ok direction / drop_rule exact localname / CAMEL R-token exclusion (red-then-fix guards audit fixes) |
 | T22 | coverage-gap smoke | report_topology / ontology_cli / ingest_opinions mechanical-path coverage |
+| T23 | single-rule quick-test (IT-08) | pure-function layer (keep_only/drop_all/head_matcher/limit-14 detector/sufficiency) + Java run ruleR3 fires + double-run consistency + zero-writeback |
+| T24 | process/permission formalization (D3a/b) | pure-rdflib L2-PROCESS/PERMISSION negatives + bill zero-false-positive + SHACL ODRL derivation double-run + missing-field detection + Java prohibition SWRL golden-case run |
+| T25 | simulation and single-rule quick-test regressions | boolean and signature validation, failed comparisons, shared rule heads, UTF-8 round trips under two locales, review-page readback |
+| T26 | review and intake regressions | same-origin isolation for Chinese run names and revisions, quick-test and D4 report binding, I3 transcript and attachment integrity |
+| T27 | suite regressions | encrypted PDF, numeric SHACL, SWRL arguments, review handoff and process permissions, blind scoring, acceptance accounting, and protected outputs |
+| T28 | entry contracts | relative S1 link, compiler signature policy, and Chinese and English README parity with CLI routes |
+| T29 | distribution examples and site | Rebuild the bill review data and page with the CLI, compare both JSON files and all three HTML files byte for byte, and check the skills, commands and test range on the site. |
 
 ## License & acknowledgments
 
@@ -133,6 +140,6 @@ python3 scripts/ontology_cli.py <group> <action> [args...]
 
 - **D4 handle-node drag-reconnect (post-MVP)**: cytoscape 3.30 core has no edge-endpoint reconnect API; the current path is an accessible fallback dual-dropdown (click a property edge → side-panel domain/range dual-dropdowns, same semantics same ops); handle-block drag-reconnect is left to a later iteration.
 - **D4 edit-level boundary**: currently L1-L2 TBox only (label/comment/oneOf controlled values/subClassOf re-parenting/domain/range); ABox instance-value editing + L3 rule editing deferred.
-- **D4 offline-loop interaction gap (to be scheduled)**: under the current path, producing `patch-report.json` requires leaving the review page to run an R2 CLI command — in a real scenario the expert has only the page, no command-running environment. A later iteration moves CLI execution **inside the browser** (pyodide/WASM embedding the pure-rdflib R2 core, producing draft+report in-page so the expert never leaves; L3/golden regression still needs Java, external or degraded), weighing the tension with the single-file zero-dependency iron rule at that time. The reader already has a file-type guard: mistakenly selecting an exported `d4-patch.json` no longer renders silent `?` — it shows a "this is a patch, not a report" notice + operation preview + the CLI command to produce a report.
+- **D4 offline-loop interaction gap (Option-C validation adapter Phase 0 landed; integrated mode awaits the fusion backend)**: in standalone single-file mode, producing `patch-report.json` still uses path-甲 (external R2 CLI; the single-file zero-dependency offline iron rule is unchanged). In integrated-platform mode an HTTP validation transport can be enabled (the page fetches a backend R2 API; the backend runs the full R2 including Java regression, so the expert never leaves the page and gets full validation) — the dual-mode validation adapter is wired (file mode by default); the three transports + backend API spec are in `skills/ontology-review/assets/tpl-validation-transport.md`, end-to-end pending the fusion backend. In-browser pyodide precheck was assessed as non-optimal (partial precheck only, conflicts with the zero-dependency iron rule) and demoted to an optional non-primary path. The reader has a file-type guard: mistakenly selecting an exported `d4-patch.json` shows a "this is a patch, not a report" notice + operation preview + the CLI command to produce a report.
 - **Large-graph performance (post-MVP)**: six cytoscape instances are stress-free on the fictional fixture; for real large ontologies, lazy nav initialization is optional, registered non-blocking.
 - **ingest full four channels**: talk ASR / code SQL DDL / diagram / proprietary DB connectors are later extension slots (see `skills/ontology-ingest/references/parsing-limits.md`, no schedule commitment); SPARQL C/U/D (UPDATE) left to a later instantiation pipeline.

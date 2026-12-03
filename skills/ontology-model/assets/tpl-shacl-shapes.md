@@ -21,7 +21,7 @@
 
 | TBox 构件 | SHACL 发射 | 备注 |
 |---|---|---|
-| `owl:DatatypeProperty` range = 具名 facet datatype（`rdfs:Datatype` + `onDatatype` + `withRestrictions`） | 逐 facet（`xsd:pattern/minExclusive/minInclusive/maxExclusive/maxInclusive/minLength/maxLength`→同名 `sh:`）+ `sh:nodeKind sh:Literal`；base==string→`sh:datatype xsd:string`；base∈数值容忍集→**不发** `sh:datatype`（R-d） | facet Literal term 原样保留 datatype（`"0"^^xsd:decimal`） |
+| `owl:DatatypeProperty` range = 具名 facet datatype（`rdfs:Datatype` + `onDatatype` + `withRestrictions`） | 逐 facet（`xsd:pattern/minExclusive/minInclusive/maxExclusive/maxInclusive/minLength/maxLength`→同名 `sh:`）+ `sh:nodeKind sh:Literal`；base==string→`sh:datatype xsd:string`；数值型 base→`sh:or` 兼容 datatype（R-d） | facet Literal term 原样保留 datatype（`"0"^^xsd:decimal`） |
 | `owl:DatatypeProperty` range = xsd 基型 | `sh:datatype`（非数值容忍集）+ `sh:nodeKind sh:Literal` | integer/string/date/dateTime/boolean 正常发 |
 | `owl:DatatypeProperty` range = 内联匿名 `owl:oneOf` | `sh:in`（rdf:list，字面量 term 原样）+ `sh:nodeKind sh:Literal` | 与 check_instance E07 + Pellet 内联 oneOf 三保险 |
 | `owl:FunctionalProperty`（数据/对象） | `sh:maxCount 1` | 与 Restriction 派生**幂等合并**同 PropertyShape IRI |
@@ -45,7 +45,7 @@
 | **R-a 定义类展开** | `sh:qualifiedValueShape [sh:class :ApplicationUnderReview]` 在**输入数据图**（未物化）漏检——定义类是推理产物，输入个体不显式 `rdf:type` 它（E8/E9 conforms=True 假阴性） | onClass 为定义类时展开 `owl:equivalentClass`：intersectionOf 逐成员 AND（具名成员→class 约束、hasValue Restriction→`sh:property[path+hasValue]`、someValuesFrom→minCount+class、allValuesFrom→class）；unionOf→sh:or 子展开；**深度上限 3**，超出/不支持形态→unmapped |
 | **R-b 逆路径** | 数据断言 `targetsBill` 而公理挂 `hasDiscountApplication`（inverseOf）——不做逆路径则输入侧失效（E9） | 凡带 `owl:inverseOf` 的属性，path=`sh:alternativePath(p, [sh:inversePath q])`。**构造要点**：alternativePath 须**独立 rdf:list 节点 + sh:alternativePath 谓词包裹**——path 节点本身不可建成 rdf:list（否则 pyshacl `value_nodes_from_path` 先查 rdf:first 误判序列路径→空集→约束静默失效）；≥2 项（pyshacl 规格） |
 | **R-c 子类闭包** | 个体仅类型化子类（`:app a :AcceptableApplication`），严格 `sh:class` 要求显式 rdf:type→误报/漏检（E14/E15） | 所有 sh:class 发射点改「具名子类闭包 sh:or」（闭包从 TTL 具名 subClassOf 传递计算，排序）；与 check_instance E06 ancestors 对齐（**SHACL 不得比它更严**）；hasKey SPARQL `?other` 类型匹配同用闭包 UNION（子类类型化个体不漏检）。`inference="rdfs"` 拒绝入 MVP（闭包副作用+性能+确定性风险），登记未来选项 |
-| **R-d 数值 datatype 容忍** | `compile_instance_ttl` 把 JSON int 编码 `xsd:integer`，严格 `sh:datatype xsd:decimal` 对 integer 字面量误报（E11/E12） | decimal/double/float range **不发 sh:datatype**，只发 facet + `sh:nodeKind sh:Literal`。实证 `sh:minExclusive "0"^^xsd:decimal` 对 integer 字面量数值提升比较成立（int 500000 conform / int -5 违反）。**金额 JSON 数值契约**见 §6 |
+| **R-d 数值 datatype 容忍** | `compile_instance_ttl` 把 JSON int 编码 `xsd:integer`，严格 `sh:datatype xsd:decimal` 对 integer 字面量误报（E11/E12） | decimal 接受 decimal 和整数子类型，float/double 另接受兼容浮点 datatype。使用 `sh:or` 限定类型，保留 facet 与 `sh:nodeKind sh:Literal`。实证 `sh:minExclusive "0"^^xsd:decimal` 对 integer 字面量数值提升比较成立（int 500000 conform / int -5 违反）。**金额 JSON 数值契约**见 §6 |
 
 ## 3. unmapped 登记契约（不承接显式登记，禁静默丢弃）
 
@@ -113,7 +113,7 @@ unmapped: SWRL-rule×5 + TransitiveProperty×1 + AllDisjointClasses×1
 
 ## 6. 边界与分界（report 与文档明示）
 
-- **金额 JSON 数值契约（R-d 配套）**：金额类 facts 须 **JSON 数值**（int→xsd:integer 被 R-d 容忍；float→xsd:decimal）。字符串金额（`"500000"`）→plain literal→`sh:minExclusive` 违反=检出正确但编译 agent 须避免误踩。
+- **金额 JSON 数值契约（R-d 配套）**：金额类 facts 须 **JSON 数值**（int→xsd:integer 被 R-d 容忍；float→xsd:decimal）。字符串金额（`"500000"`）→plain literal→数值 datatype 约束违反=检出正确但编译 agent 须避免误踩。
 - **targetClass 无推理 limitation**：`sh:targetClass` 只匹配显式 `rdf:type`（无推理）——子类单独类型化个体**不获父类属性形状**（false negative 非 false positive，文档化）。R-c 闭包修复的是**值约束侧**（sh:class range/qualifiedValueShape）；完整子类 targeting 需 TBox 入数据图或 inference（MVP 不启用）。
 - **与 check_instance 正交**：check_instance=签名词汇表封闭（防臆造/越权/类型错，E01-E10）；validate_shacl=数据完整性（facet/基数/键）。**T3 组合（编排器职责）**：check_instance（JSON 闸门）→ compile_instance_ttl → validate_shacl（数据完整性闸门）→ simulate_reason（物化推理）。三闸正交缺一不可。
 - **与 S6 分界（SHACL 不接入 run_golden_cases）**：S6=推理验收（开放世界，golden 15 active 仅 2/15 conform——9 例缺承兑人=推理 fixture 设计使然，E13）；SHACL=输入完整性闸门（封闭世界）。语义正交，接入会炸 9/15。golden 集仅作可选 report-only 语料，不要求全集 conform。

@@ -1,7 +1,7 @@
 ---
 name: ontology-ingest
 metadata:
-  version: 2.2.3
+  version: 2.2.6
 description: 异构文档保真进料前置——把 PDF/图片/Excel/Word/PPT 业务资料统一转为「萃取原料包」（清洁保真 MD + canonical manifest + attachments），喂入 ontology-model S1。唯一目标=萃取就绪的保真（内容完备性/准确性/结构性，S1 能消费的保真），还原结构+保真全量内容，不理解内容本身（萃取是 S1 的事）。架构=LLM 整页布局感知转录 primary（每个视觉单元必过）+ 机械渲染/完整性 inventory/原生 substrate/交叉校验护栏；图样类（流程图/交互图/架构图）嵌原图保真交 S1 多模态萃取流程语义不文字扁平化；产物按 ingest→S1 接缝契约（s1-handoff-contract）产五类 affordance（形态维 unit_type/图样保真/置信度 verification_status/个人信息精确位/溯源映射 md_heading）。当用户要求把异构业务资料（PDF/扫描件/Excel/Word/PPT/图片）接入本体建模、做文档解析进料、产萃取原料包、或提到「文档解析」「进料」「萃取原料包」「异构资料接入」「PDF 转结构化」时使用本 skill。即使用户只说「帮我把这份 PDF 资料建模」，进料前置也应先经本 skill。
 ---
 
@@ -12,11 +12,11 @@ description: 异构文档保真进料前置——把 PDF/图片/Excel/Word/PPT �
 ontology-model 从 S0 准入直接进 S1 萃取，假设输入已是「可阅读文本」。实际业务资料是 PDF/图片/Excel/Word/PPT 异构形态——本 skill 是**保真进料前置引擎**，把异构原料统一转为 S1 可消费的「萃取原料包」（**清洁保真 MD** + canonical manifest.json + attachments/），**唯一目标=萃取就绪的保真（内容完备性/准确性/结构性）**：还原原始资料结构 + 保真全量内容，不结构错乱、不丢失内容，**不理解内容本身**（语义萃取是 S1 的事），加速 S1' 第1步语义识别（hint 对照），**不替代 S1 萃取判断**。
 
 - **架构（LLM 主路径 + 机械护栏）**：**LLM 整页布局感知转录 primary（每个视觉单元必过）+ 机械渲染/完整性 inventory/原生 substrate/交叉校验护栏**。**不变量：任何单元都不被静默路由 mechanical-only 跳过 LLM**。
-- **接缝契约（萃取就绪的保真）**：质量目标=「**萃取就绪的保真**」——S1 能消费的保真才是 fitness-for-purpose，ingest 与 S1 在契约层共同设计（非「ingest 产 md、S1 读 md」扔过墙式松耦合）。唯一接口权威=`../../ontology-model/references/s1-handoff-contract.md`（归 model references/，ingest 只读引用），五类 affordance：形态维 unit_type / 图样保真呈现 / 置信度 verification_status / 个人信息精确位 personal_info_regions / 溯源映射 md_heading。**图样保真**：流程图/交互图/架构图嵌原图 + 图内文字照录，拓扑解读留 S1 多模态 Read 原图（不文字扁平化）；**形态分类 fail-safe**：机械无条件保图，unit_type 只驱动呈现不驱动图存在，误判不丢内容（parsing-limits ⑯⑰）。
+- **接缝契约（萃取就绪的保真）**：质量目标=「**萃取就绪的保真**」——S1 能消费的保真才是 fitness-for-purpose，ingest 与 S1 在契约层共同设计（非「ingest 产 md、S1 读 md」扔过墙式松耦合）。唯一接口权威为 [S1 接缝契约](../ontology-model/references/s1-handoff-contract.md)（归 model references/，ingest 只读引用），五类 affordance：形态维 unit_type / 图样保真呈现 / 置信度 verification_status / 个人信息精确位 personal_info_regions / 溯源映射 md_heading。**图样保真**：流程图/交互图/架构图嵌原图 + 图内文字照录，拓扑解读留 S1 多模态 Read 原图（不文字扁平化）；**形态分类 fail-safe**：机械无条件保图，unit_type 只驱动呈现不驱动图存在，误判不丢内容（parsing-limits ⑯⑰）。
 - **机械/LLM 分界（反转但纪律保留）**：I1 确定性 CLI（不调 LLM）产 canonical **准备态包**（渲染图+inventory+substrate，extraction=prepared）；I2 整页转录由只读 vision agent 外接（primary），回填后包**显式非 canonical**（transcribe_meta 带时间戳，只在此层）；I3 交叉校验机械（inventory 覆盖断言）。
 - **不做**：本体建模（ontology-model 管）、审阅批注（ontology-review 管）、模拟验证（ontology-simulate 管）、脱敏（S1→S2 管，本层照录不脱敏只做登记位）、语义理解/萃取（S1 管）、**场景相关性过滤/预加工**（S0 准入裁剪 + S1 萃取管——按建模场景过滤无关/预加工相关需场景知识，是定制化语义判断；ingest 守通用保真全量，场景定制经 S0/S1 输入进入不经 ingest）。
 - **通用保真 vs 场景裁剪分层**：ingest = **通用保真进料 + 通用 affordance**，不做场景相关性过滤。**保真全量 = 不可逆丢失护栏**——今天某建模场景的噪音页（如纯 UI 展示页），明天另一场景（流程/风控建模）可能正是语义来源，进料层一旦丢弃不可逆。**affordance（unit_type/hint/md_heading）= 通用桥**：让 S1 按建模场景做相关性 triage（噪音页轻萃取/skip），ingest 自身永远不知场景。「萃取就绪」= **通用 S1 可消费性**（格式清洁 + affordance 导航 + 溯源链），非特定场景定制。**通用 skill ≠ 通用 output**：ingest/model 皆通用 skill，场景定制经 S0 准入 + S1 萃取输入进入（run/input 层），不在 skill 层。详见接缝契约 §六.8。
-- **路径约定**：脚本调用以 `<skill根>` 指本 skill 根（Claude Code=`.claude/skills/ontology-ingest/`；独立套件=`skills/ontology-ingest/`）；跨 skill 只读引用 ontology-model `references/s1-handoff-contract.md`（**ingest→S1 接缝契约唯一接口权威**）/`structured-input-mapping.md`（hint 词表对照）/`sensitivity-rules.md`（敏感口径），相对路径 `../../ontology-model/references/`，四 skill 同级部署。
+- **路径约定**：脚本调用以 `<skill根>` 指本 skill 根（Claude Code=`.claude/skills/ontology-ingest/`；独立套件=`skills/ontology-ingest/`）；跨 skill 只读引用 ontology-model `references/s1-handoff-contract.md`（**ingest→S1 接缝契约唯一接口权威**）/`structured-input-mapping.md`（hint 词表对照）/`sensitivity-rules.md`（敏感口径），从本文件出发的相对路径为 `../ontology-model/references/`，四 skill 同级部署。
 - 版本历史=`CHANGELOG.md`（执行不依赖）；人类手册=`README.md`；格式契约=`assets/tpl-extract-pack.md`（pack schema 2.1 + page-transcribe 1.1）；解析边界=`references/parsing-limits.md`（编号稳定 ①-⑱，迭代在此）。
 
 ## I0 准入与敏感判定
@@ -56,7 +56,7 @@ python3 <skill根>/scripts/parse_documents.py INPUTS... [--output-dir DIR] [--do
    - **接缝 affordance 回填**（s1-handoff-contract §七）：`unit_type`/`md_heading`/`personal_info_regions` 取 agent 输出落位 manifest section；**`verification_status` 由主会话设**（agent 不裁定置信度）——substrate_used=true→`substrate-exact`；否则 inventory.items 非空→`render-transcribed`；inventory.items=[]→`image-only-transcribed`（⑬ 靠 IG1 人核）。
    - **完整性交叉校验**（tpl §五.1）：inventory.items 逐项归一化后须出现在 transcription；缺失→gap（inventory-miss，pending IG1）或重转录。substrate 单元另核 substrate.text 关键 token 覆盖。
    - **机械层零触碰**——rendered_image/substrate/inventory/pictures 的 sha 锚复核未被改动（LLM 只填 text/transcribe_meta + 接缝 affordance）。
-   - uncertain 保留进 gaps（uncertain-reading，note 挂候选读法），IG1 呈报人核；not_transcribed 登记（高置信装饰/水印剔除留痕）；personal_info_present=true→sensitive_flags 追加个人信息 + **personal_info_regions 落位给 S2 精确脱敏 checklist**（登记位非脱敏）。
+   - uncertain 保留进 gaps（uncertain-reading，note 挂候选读法），IG1 呈报人核；not_transcribed 登记（高置信装饰/水印剔除留痕）；单元确证空白或全为装饰时，将 agent 的 empty_reason 与 not_transcribed 回填至 transcribe_meta；personal_info_present=true→sensitive_flags 追加个人信息 + **personal_info_regions 落位给 S2 精确脱敏 checklist**（登记位非脱敏）。
    - 回填计数如实呈报（失败退占位+如实报计数）；**回填后包显式非 canonical**。
 3. **最终清洁 md 由 I3 机械组装**（`scripts/assemble_pack.py`，**非 LLM 合并**）：I2 只逐单元转录回填 manifest.sections[].text；每源件单一 `<doc_id>.md` 的**按序/不丢弃/图嵌守恒由 I3 机械脚本保证**（LLM 合并有注意力遗漏/上下文截断/改写风险，且全文进上下文不可持续——机械组装从 manifest 读盘拼接零 LLM 上下文）。图样保真呈现规则（s1-handoff-contract §二）在**转录层**落实：图样类嵌原图 + 图内文字照录节，文字类纯文本不嵌原图，装饰 not_transcribed 不入正文，mixed/other 文字转录 + 图样嵌图。**md_heading 节序↔manifest 一一对应**由组装脚本机械断言（⑰ 溯源桥接）。
 4. **批处理优化**（可选，⑭）：按文档/小批页 agent 返回数组减少调用次数（成本优化项，非默认）。
@@ -65,7 +65,7 @@ python3 <skill根>/scripts/parse_documents.py INPUTS... [--output-dir DIR] [--do
 
 1. **零回写断言**：源文档 sha256 前后一致（脚本内置）+ 主会话复核冻结件未被触碰。
 2. **最终清洁 md 机械组装**（`scripts/assemble_pack.py PACK_DIR... | --pack-root DIR`）：从 manifest.sections[].text 按序组装每源件单一 `<doc_id>.md`（落 pack 目录，与 attachments/ 同级）。**机械保证**（脚本自校验，exit 1 若失败）：唯一 H1=doc_id / 单元标题压实 H2 起连续层级 / `---` 分页节 / 空单元诚实占位 / 图嵌 `![[attachments/x]]`→`![[x]]` 裸文件名（Obsidian 全局文件名解析约定）/ **逐单元内容完备且按 manifest 序拼接**（归一化子串单调游标，不丢弃）/ 图嵌计数守恒 / 清洁无机器锚 / source.sha 零回写。**合并是机械操作非 LLM 语义操作**（铁律 4）——按序/不丢弃由脚本断言保证，不靠 LLM 合并纪律。
-3. **完整性交叉校验汇总**：inventory 覆盖断言结果（inventory-miss gap 清单）+ substrate 覆盖；image-only 页诚实登记（⑬ 靠 IG1 目视）。
+3. **完整性交叉校验汇总**。I3 核对正文、inventory、图嵌与实际附件 SHA-256，以及个人信息位置。正文缺失或源内容未覆盖时返回 exit 1，保留该包上一版 MD。空正文须有机械空白依据或视觉核对登记。存疑页与图样仍提交 IG1 目视。
 4. **清洁 md 断言**：最终 md 正文 grep `locator:|extraction:|## \[s|<!--|text_sha256|sensitive_flags` 零命中（图嵌入除外）——机器元数据全在 manifest，无下游 S1 污染。**图样保真断言**：unit_type∈图样类的单元清洁 md 必含 `![[原图.png]]` 裸文件名嵌原图（未拍平成纯文字叙事，⑯）。
 5. **接缝 affordance 收卷断言**（s1-handoff-contract §七，⑰）：每节 `unit_type` 全填∈9 值词表；`verification_status` 全设（汇总三值分布 substrate-exact/render-transcribed/image-only-transcribed）；`md_heading` 落位 + **节序↔manifest.sections 一一对应**（组装脚本机械断言）；`personal_info_present=true` 单元 `personal_info_regions` 非空（S2 精确脱敏 checklist 齐）。
 6. **敏感登记复核**：sensitivity.level + 节级 sensitive_flags 齐；真实业务包确认受控目录归属。

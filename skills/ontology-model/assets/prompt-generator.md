@@ -31,11 +31,13 @@
 3. `owl:ObjectProperty` 与 `owl:DatatypeProperty` 定义的关系与属性（附 domain/range）
 4. `swrl:Imp` 表达的 SWRL 规则
 5. SKOS 概念（`skos:Concept` + prefLabel/altLabel/definition/broader）对应术语词典
-6. 扩展位三类（流程/权限/CRUD）不产出形式化构件——保留在建模方案 md 中
+6. **流程活动类（D3a，BPMN）**：§5 描述句编译为 BPMN 核心词汇实例——本地最小词汇 `bpmn: <http://www.omg.org/spec/BPMN/20100524/MODEL#>`（TTL 内自包含声明核心类，rdfs:comment 引 BPMN 2.0 规范，md 对齐表登记 sBPMN/BBO 映射，FIBO 先例零 imports）：`bpmn:Process`/`bpmn:Task` 实例 + `bpmn:SequenceFlow`（`bpmn:sourceRef`/`bpmn:targetRef` 时序）+ IOPE 四属性 `bpmn:hasInput/hasOutput/hasPrecondition/hasEffect`（**前提+效果必填**，时序动态核心）。时序约束编 SWRL 须过下方形态硬约束——编为状态/顺序属性上的 ClassAtom/PropertyAtom，**不押未实测 temporal builtin**；多时序规则 body 双通道差异化避免同构（限制⑫）。
+7. **权限管控类（D3b，ODRL）**：§6 描述句编译为 ODRL Policy——W3C 标准词汇 `odrl: <http://www.w3.org/ns/odrl/2/>`（直接 IRI 无需 imports）：`odrl:Policy` → `odrl:permission`/`odrl:prohibition`/`odrl:duty` 规则；自主档→`odrl:Permission`、确认档→`odrl:Duty`、禁止档→`odrl:Prohibition`；每规则 `odrl:action`（动作）+ `odrl:assignee`（角色）必填；**同角色同动作不得同时 Permission∧Prohibition**（L2-PERMISSION error）。
+8. CRUD 类维持 md 扩展位（Read 取知已由 D3c 从 TTL 派生承接，C/U/D 留后续 R6）。
 
 **SWRL 硬规范 v2**（违反即规则不可执行）：
 
-变量身份=节点身份。每条规则的变量声明为**具名** `swrl:Variable` 个体（每规则独立命名空间前缀防串扰，如 `:vR1_x`），body/head 各 atom 的 `swrl:argument1/2` **直接引用同一变量 IRI** 实现跨 atom 共享；head 中变量必须已在 body 绑定（安全性）。
+按 `references/reasoner-limits.md` §三和 `L2-SWRL-ARGUMENT` 核对变量与参数。变量身份=节点身份。每条规则的变量声明为**具名** `swrl:Variable` 个体（每规则独立命名空间前缀防串扰，如 `:vR1_x`），body/head 各 atom 的 `swrl:argument1/2` **直接引用同一变量 IRI** 实现跨 atom 共享；head 中变量必须已在 body 绑定（安全性）。
 
 ✅ 合法（具名变量，Pellet+HermiT 双引擎实测规则触发）：
 ```turtle
@@ -55,7 +57,7 @@
 ] .
 ```
 
-❌ 非法写法一（裸 URI 作 argument——IRI 未声明为 `swrl:Variable` 个体，OWLAPI 拒绝解析）：
+❌ 非法写法一（变量 IRI 作 argument，但缺少 `swrl:Variable` 声明，也未声明为具名常量）：
 ```turtle
 [ rdf:type swrl:Imp ;
   swrl:body ( [ rdf:type swrl:ClassAtom ;
@@ -97,13 +99,14 @@ swrl:argument1 [ rdf:type swrl:Variable ; swrl:argument1 :x ]
 3. **命名规范**：类名 PascalCase、属性名 camelCase、个体名 PascalCase 加实例前缀；IRI 统一 `{{base_iri}}` 前缀；中英文 label 均可，同一构件 label 语言一致
 4. **溯源 annotation（s1-handoff-contract §五.2）**：描述集每条描述句的「来源」列（`doc_id / section_id / locator`）经编译挂 TTL annotation，使**每个构件可回溯到源单元**——类/属性/规则/SKOS Concept 附 `rdfs:isDefinedBy` 指向源文档/节（登记来源 IRI，如 `urn:source:<doc_id>#<section_id>`，非外部真实 IRI）+ `skos:note`（或 `rdfs:comment`）登记溯源字符串（源描述句编号 + doc_id/section_id/locator）。SWRL 规则 `rdfs:comment` 引用源描述句编号（如「源：4.1-规则3 / 票据贴现制度 / s004 / para:1」）。跨文档合并句挂多来源；无源句（专家口述新增）登记「专家口述/待确认」非留空。消费方：G1 回溯源页核验 / S4 审计引源 / S6 黄金用例溯源 / **产品参数变更时定位受影响 TTL 公理**（可持续维护命门）
 5. **W3C 语义精准**：区分组合/聚合等语境差异选择精准谓词；数值阈值保留原样（禁模糊化）；量化关系显式建模
-6. 输出顺序：prefixes → Ontology 声明 → 类层级 → 对象属性 → 数据属性 → disjoint 公理 → SWRL 规则 → SKOS 概念 → 示例个体 → 编译缺口登记（注释块）
+6. 输出顺序：prefixes → Ontology 声明 → 类层级 → 对象属性 → 数据属性 → disjoint 公理 → SWRL 规则 → SKOS 概念 → BPMN 流程实例（D3a，含核心词汇本地声明）→ ODRL 权限策略（D3b）→ 示例个体 → 编译缺口登记（注释块）
+7. **构件状态登记（建模方案 §五.2）**：按 G1/G2 裁定状态 + 待确认项/编译缺口登记，在建模方案 §五.2 构件状态登记表**例外式**列出 `待裁量` 构件（待确认项 Q / 编译缺口 / G2 未决争议承载者）+ 裁定依据（引 Q 编号/缺口编号）；未列构件默认 `已确认`。构件列填本地名或编号（`:ClassName` / `ruleR7`）。状态供 ontology-review 审阅页「已确认 vs 待裁量」视觉编码。与编译缺口登记（TTL 尾注块）镜像一致，不重复编造缺口；G1/G2 裁定通过后由主会话更新状态。
 
 **五维选型自检**（生成完成后逐项自问，任一「否」即返工该部分）：
 
 | 维度 | 自检问句 |
 |---|---|
-| W3C 标准理解力 | 所有构件是否只用 RDF/RDFS/OWL/SKOS/SWRL 标准词汇，无私造谓词？ |
+| W3C 标准理解力 | 所有构件是否只用 RDF/RDFS/OWL/SKOS/SWRL/ODRL 标准词汇 + 本地 BPMN 核心词汇（bpmn: 命名空间，md 对齐表登记 sBPMN/BBO 映射），无私造谓词？ |
 | 语义逻辑推理 | 隐含的层级/等价/互斥关系是否已显式编译（描述句 2.1-2.7 全覆盖）？ |
 | 模式合规性 | Turtle 能否被 rdflib 零错误解析？SWRL 是否符合上文硬规范？ |
 | 多层级语义对齐 | 类层级深度是否与描述集一致，无擅自加层/减层？ |

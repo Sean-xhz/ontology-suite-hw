@@ -55,7 +55,7 @@ from rdflib.collection import Collection
 from rdflib.compare import to_canonical_graph
 
 # 同目录复用（rdflib-only 模块，顶层仅标准库/rdflib，不破坏纯 rdflib 核心）
-from validate_ontology import (Validator, VOCAB_NS, PREFIX_DECL_RE, local_name)
+from validate_ontology import Validator, PREFIX_DECL_RE, local_name
 from run_golden_cases import (run_one, canonicalize_base, _prefix_header,
                               find_java, validate_schema)
 from check_consistency import strip_swrl
@@ -69,8 +69,8 @@ CHANNELS = ("opinion", "d4", "manual")
 BUMPS = ("auto", "major", "minor", "patch")
 BUMP_RANK = {"patch": 0, "minor": 1, "major": 2}
 
-# 词汇表前缀（这些命名空间下的 IRI 不视为本体声明的类/属性/个体）——VOCAB_NS + XSD
-VOCAB_PREFIXES = tuple(VOCAB_NS) + (str(XSD),)
+# 仅排除建模语言自身的结构词项；SKOS、BPMN、ODRL 的实体和谓词也能是用例依赖。
+VOCAB_PREFIXES = tuple(map(str, (RDF, RDFS, OWL, XSD, SWRL))) + (SWRLB,)
 
 # 注解谓词（变更不触及结构/规则语义；annotation_only 判定另需安全检查）
 ANNOTATION_PREDS = {
@@ -101,7 +101,7 @@ def sha256_text(text):
 
 
 def is_vocab(iri):
-    return any(str(iri).startswith(ns) for ns in VOCAB_PREFIXES)
+    return str(iri).startswith(VOCAB_PREFIXES)
 
 
 # ============================================================ ① 输入契约层
@@ -424,7 +424,7 @@ def anchor_resolve(g, node):
 
 
 def rule_referenced_iris(g):
-    """全部规则 body/head 原子引用的 classPredicate/propertyPredicate IRI（非词汇表）。"""
+    """全部规则 body/head 原子引用的 classPredicate/propertyPredicate IRI。"""
     refs = set()
     for imp in g.subjects(RDF.type, SWRL.Imp):
         for part in (SWRL.body, SWRL.head):
@@ -438,7 +438,7 @@ def rule_referenced_iris(g):
             for atom in atoms:
                 for ap in (SWRL.classPredicate, SWRL.propertyPredicate):
                     ref = g.value(atom, ap)
-                    if isinstance(ref, URIRef) and not is_vocab(ref):
+                    if isinstance(ref, URIRef):
                         refs.add(ref)
     return refs
 
@@ -451,7 +451,7 @@ def declared_property_preds(g):
     return preds
 
 
-def semantic_affected(removed, added, g_base, g_draft):
+def semantic_affected(removed, added, g_base, g_draft, union):
     """diff → 受影响集。返回 (aff_sem, aff_ann, unanchored, annotation_only)。"""
     aff_sem, aff_ann, unanchored = set(), set(), False
     ann_preds_used = set()
@@ -475,15 +475,12 @@ def semantic_affected(removed, added, g_base, g_draft):
                 else:
                     unanchored = True
     # annotation_only 安全检查：注解谓词未被规则引用、未声明为 OWL 属性
-    union = Graph()
-    for t in g_base:
-        union.add(t)
-    for t in g_draft:
-        union.add(t)
     rule_preds = rule_referenced_iris(union)
     prop_preds = declared_property_preds(union)
-    safe = all(p not in rule_preds and p not in prop_preds for p in ann_preds_used)
-    annotation_only = (not aff_sem) and bool(aff_ann) and safe
+    semantic_preds = ann_preds_used & (rule_preds | prop_preds)
+    if semantic_preds:
+        aff_sem.update(semantic_preds | aff_ann)
+    annotation_only = (not aff_sem) and bool(aff_ann)
     return aff_sem, aff_ann, unanchored, annotation_only
 
 
@@ -641,9 +638,9 @@ def run_l3(draft_path, tmpdir):
 
 # ============================================================ ⑥ 回归守护层
 
-def case_refs(case, header, pmap):
+def case_refs(case, header):
     """用例引用 IRI 集：case.ttl parse（baseline 前缀头）全 URIRef（词汇过滤）
-    + expect 类/属性裸名经默认 ns 展开（个体名跳过——用例局部）。"""
+    + expect 的个体、类和属性名经用例实际默认 ns 展开。"""
     refs = set()
     cg = Graph()
     try:
@@ -653,34 +650,67 @@ def case_refs(case, header, pmap):
                 if isinstance(term, URIRef) and not is_vocab(term):
                     refs.add(term)
     except Exception:
-        pass
-    default = pmap.get("")
+        # 引用不明的用例仍需实跑，让执行错误进入回归报告。
+        return None
+    default = dict(cg.namespaces()).get("")
     for exp in case.get("expect", []):
-        kind = exp[0]
-        if kind in ("in_class", "not_in_class") and len(exp) >= 3 and default:
-            refs.add(URIRef(default + exp[2]))
-        elif kind in ("prop_value", "no_prop_value") and len(exp) >= 4 and default:
-            refs.add(URIRef(default + exp[2]))
+        if len(exp) > 1:
+            if default is None:
+                return None
+            refs.update(URIRef(str(default) + name) for name in exp[1:3] if isinstance(name, str))
     return refs
 
 
-def select_cases(cases, aff_sem, annotation_only, unanchored, global_change, full, header, pmap):
+def expand_affected(union, seeds):
+    """沿两个版本的语义依赖双向遍历。保留匿名公理、列表和 SWRL 原子的连接。"""
+    neighbours = {}
+    business_preds = declared_property_preds(union) | rule_referenced_iris(union)
+    for s, p, o in union:
+        if p in ANNOTATION_PREDS and p not in business_preds:
+            continue
+        linked = []
+        if not is_vocab(p) or p in business_preds:
+            linked.append(p)
+        # 声明类型和 rdf:nil 是结构标记。将它们作为公共节点会连通所有类或所有列表。
+        if isinstance(o, (BNode, URIRef)) and o != RDF.nil and not (
+                p == RDF.type and isinstance(o, URIRef) and is_vocab(o)):
+            linked.append(o)
+        for term in linked:
+            neighbours.setdefault(s, set()).add(term)
+            neighbours.setdefault(term, set()).add(s)
+    affected = set(seeds)
+    pending = list(seeds)
+    while pending:
+        for term in neighbours.get(pending.pop(), ()):
+            if term not in affected:
+                affected.add(term)
+                pending.append(term)
+    return affected
+
+
+def select_cases(cases, aff_sem, annotation_only, unanchored, global_change, full, header, union):
     """受影响子集选择。返回 (selected[{id,reason}], verdict_hint)。"""
     active = [c for c in cases if not c.get("exempt")]
     if full:
         return [{"id": c["id"], "reason": "forced-full"} for c in active], None
     if annotation_only:
         return [], "skipped(annotation-only)"
-    if unanchored or global_change:
+    if unanchored or global_change or (None, OWL.imports, None) in union:
         return [{"id": c["id"], "reason": "global-change"} for c in active], None
+    affected = expand_affected(union, aff_sem)
+    if not affected or affected & {OWL.Thing, OWL.topObjectProperty, OWL.topDataProperty}:
+        return [{"id": c["id"], "reason": "unbounded-impact"} for c in active], None
     selected = []
     for c in active:
         kinds = {e[0] for e in c.get("expect", [])}
-        if kinds and kinds <= {"consistent", "inconsistent"}:
+        if kinds & {"consistent", "inconsistent"}:
             selected.append({"id": c["id"], "reason": "global-guard"})
             continue
-        refs = case_refs(c, header, pmap)
-        hit = refs & aff_sem
+        refs = case_refs(c, header)
+        if refs is None:
+            selected.append({"id": c["id"], "reason": "unknown-case-refs"})
+            continue
+        hit = refs & affected
         if hit:
             selected.append({"id": c["id"], "reason": "refs:" + ",".join(sorted(local_name(x) for x in hit))})
     if not selected:
@@ -728,15 +758,18 @@ def run_regression(selected, cases, base_text, draft_text, java, cache_dir):
     inherited_fail = [r["id"] for r in results if not r["baseline"].get("pass")]
     rate_b = round(b_pass / total * 100, 1) if total else 0.0
     rate_d = round(d_pass / total * 100, 1) if total else 0.0
-    gate = (not newly_failed) and (not newly_error) and (rate_d >= rate_b)
+    comparable = sum(1 for r in results if not r["baseline"].get("error") and not r["draft"].get("error"))
+    gate = total > 0 and comparable == total and not newly_failed and rate_d >= rate_b
     return {
         "verdict": "pass" if gate else "fail",
+        "comparable": comparable,
         "baseline": {"total": total, "pass": b_pass, "fail": total - b_pass, "error": b_err},
         "draft": {"total": total, "pass": d_pass, "fail": total - d_pass, "error": d_err},
         "newly_failed": newly_failed, "newly_error": newly_error, "inherited_fail": inherited_fail,
         "pass_rate_before": rate_b, "pass_rate_after": rate_d,
         "per_case": [{"id": r["id"], "baseline_pass": r["baseline"].get("pass"),
-                      "draft_pass": r["draft"].get("pass"), "draft_error": r["draft"].get("error")} for r in results],
+                      "draft_pass": r["draft"].get("pass"), "baseline_error": r["baseline"].get("error"),
+                      "draft_error": r["draft"].get("error")} for r in results],
     }
 
 
@@ -767,7 +800,7 @@ def main(argv=None):
     ap.add_argument("--with-l3", action="store_true", help="附加 L3 推理机一致性复检")
     ap.add_argument("--output-draft", help="draft TTL 输出路径（缺省 cwd/<stem>.draft-<ver>.ttl）")
     ap.add_argument("--report", help="patch-report.json 输出路径（缺省 cwd/<stem>.draft-<ver>.patch-report.json）")
-    ap.add_argument("--bump", choices=BUMPS, default="auto", help="版本 bump（缺省 auto 检测）")
+    ap.add_argument("--bump", choices=BUMPS, help="覆盖补丁的版本 bump（两处均未指定则 auto）")
     ap.add_argument("--strict", action="store_true", help="L1/L2 绝对零 error 档（缺省 delta 零新增 error）")
     ap.add_argument("--regression-full", action="store_true", help="强制全集回归（D4 提交前终检）")
     ap.add_argument("--cache-dir", help="canonical NT 缓存目录（sha 键，摊销大本体；缺省无缓存零副作用）")
@@ -803,14 +836,10 @@ def main(argv=None):
 
     # ---- diff（user ops）+ bump 检测 ----
     rem_u, add_u = set_diff(g_base, g_draft)
-    aff_sem, aff_ann, unanchored, annotation_only = semantic_affected(rem_u, add_u, g_base, g_draft)
+    union = g_base + g_draft
+    aff_sem, aff_ann, unanchored, annotation_only = semantic_affected(rem_u, add_u, g_base, g_draft, union)
     global_change = touches_global(rem_u, add_u, g_base, g_draft)
     rule_touched = detect_rule_touched(rem_u, add_u, g_base, g_draft)
-    union = Graph()
-    for t in g_base:
-        union.add(t)
-    for t in g_draft:
-        union.add(t)
     rule_adjacent = bool(aff_sem & rule_referenced_iris(union)) and not rule_touched
     if rule_touched:
         bump_auto = "major"
@@ -818,7 +847,7 @@ def main(argv=None):
         bump_auto = "patch"
     else:
         bump_auto = "minor"
-    bump_req = patch.get("bump", "auto")
+    bump_req = args.bump or patch.get("bump", "auto")
     bump_applied = bump_auto if bump_req == "auto" else bump_req
     version_warnings = []
     if bump_req != "auto" and BUMP_RANK[bump_applied] < BUMP_RANK[bump_auto]:
@@ -871,7 +900,7 @@ def main(argv=None):
             return 2
     java = find_java()
     regression = {"verdict": "not-requested", "selected": []}
-    is_major = bump_applied == "major"
+    requires_regression = rule_touched or bump_applied == "major"
     if not l1l2["gate_pass"]:
         # L1/L2 闸门已失败 → 回归短路（结构非法 draft 的回归无决策价值，省 JVM 成本）
         regression["verdict"] = "skipped(l1l2-blocked)"
@@ -879,16 +908,20 @@ def main(argv=None):
     elif args.golden and golden_data:
         cases = golden_data["cases"]
         selected, hint = select_cases(cases, aff_sem, annotation_only, unanchored,
-                                      global_change, args.regression_full, header, pmap)
+                                      global_change, args.regression_full or requires_regression,
+                                      header, union)
         regression["selected"] = selected
-        if hint:
+        if requires_regression and not selected:
+            regression["verdict"] = "blocked"
+            blocked_reasons.append("MAJOR 守护缺少可执行的非豁免黄金用例。")
+        elif hint:
             regression["verdict"] = hint
             if hint == "skipped(no-intersection)":
                 notes.append("语义 patch 但无用例引用任何受影响项——子集空，凭 L1/L2 放行（warning 登记）。")
         elif not selected:
             regression["verdict"] = "skipped(no-intersection)"
         elif not java:
-            if is_major:
+            if requires_regression:
                 regression["verdict"] = "blocked"
                 blocked_reasons.append("MAJOR 规则变更但无 Java——回归不可跑，转入口 (c) 全量审计。")
             else:
@@ -898,10 +931,10 @@ def main(argv=None):
             reg = run_regression(selected, cases, base_text, draft_text, java, args.cache_dir)
             regression.update(reg)
             if reg["verdict"] == "fail":
-                blocked_reasons.append("回归守护检出（newly_failed=%s newly_error=%s 通过率 %s→%s）"
-                                       % (reg["newly_failed"], reg["newly_error"],
+                blocked_reasons.append("回归守护检出（可比较 %d/%d，newly_failed=%s newly_error=%s 通过率 %s→%s）"
+                                       % (reg["comparable"], len(selected), reg["newly_failed"], reg["newly_error"],
                                           reg["pass_rate_before"], reg["pass_rate_after"]))
-    elif is_major:
+    elif requires_regression:
         regression["verdict"] = "blocked"
         blocked_reasons.append("MAJOR 规则变更无 --golden——回归守护硬前提缺失，转入口 (c) 全量审计。")
     elif args.regression_full:

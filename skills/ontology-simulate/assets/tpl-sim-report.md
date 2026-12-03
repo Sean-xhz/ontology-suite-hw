@@ -40,5 +40,5 @@
 ## 六、推理机原语数据（机械转录，防漂移）
 
 ```json
-{{sim-result.json 的 inferred + attribution_summary + consistency 原文}}
+{{sim-result.json 的 consistency、inferred、attribution_summary 原文。有执行错误时附 materialize.engine_error 或 attribution_errors。}}
 ```

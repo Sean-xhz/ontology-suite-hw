@@ -116,7 +116,7 @@ python3 scripts/validate_shacl.py <data.ttl> <shapes.ttl> \
 
 **exit**：derive 0=成功 / 1=IRI 碰撞或零回写失败 / 2=输入错；validate 0=无 error（非 strict 放行 warning）/ 1=有 error（strict 下 warning 也致 1）/ 2=输入错或 pyshacl 缺失。
 
-**四设计取舍**（实证驱动，正确性必需）：R-a 定义类展开（qualified cardinality onClass 定义类展开 equivalentClass，修复输入侧未物化漏检）/ R-b 逆路径（inverseOf 属性 sh:alternativePath 双向匹配）/ R-c 子类闭包（sh:class 改具名子类闭包 sh:or，对齐 check_instance E06，SHACL 不得比它更严）/ R-d 数值 datatype 容忍（decimal/double/float 不发 sh:datatype，修复 compile int→xsd:integer 误报）。
+**四设计取舍**（实证驱动，正确性必需）：R-a 定义类展开（qualified cardinality onClass 定义类展开 equivalentClass，修复输入侧未物化漏检）/ R-b 逆路径（inverseOf 属性 sh:alternativePath 双向匹配）/ R-c 子类闭包（sh:class 改具名子类闭包 sh:or，对齐 check_instance E06，SHACL 不得比它更严）/ R-d 数值 datatype 容忍（用 sh:or 约束兼容数值类型，允许 decimal 使用整数值）。
 
 **纪律边界**：① shapes 非权威·可再生（源 TTL 不变则字节不变，TTL 变更后须重派生）；② 零回写（源 TTL sha 前后断言+realpath 守卫，默认落 cwd）；③ 确定性（canonical-copy-rebind+无时间戳，序列化前绝不喂 pyshacl）；④ TTL-direct 派生（不动签名提取，避 T4 冻结漂移；provenance 经 rdfs:comment 源句不断链）。
 

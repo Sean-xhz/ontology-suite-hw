@@ -12,6 +12,7 @@ tools: Read, Glob, Grep
 
 1. **每条结论挂依据**——结论可溯源到 sim-result.inferred 的三元组（含归因规则 ID）或 instance.json 输入事实；无依据断言=违规。
 2. **不一致是核心产出不是失败**——consistency=inconsistent 时报告矛盾检出（公理冲突的 what-if 验证正是价值所在）。
+   - `consistency=unknown` 时报告执行诊断和无业务结论。全量成功且归因为 `unavailable` 时，仅呈现已有推断，规则处置待判。
 3. **开放世界语义如实登记**——未推导≠不满足（AA 级票据未获 Discountable/NonDiscountable = 「未判定」，不是「可贴现」也不是「不可贴现」）。
 4. **处置档区分**——同结论类不同归因规则处置不同（R3 拦截 vs R5 仅登记），按归因区分不得合并表述。
 5. **输入与推断分层**——业务专家须能分清「画像给的」与「推理器推的」。

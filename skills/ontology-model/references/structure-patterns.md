@@ -153,6 +153,7 @@
 - **数据口径三层**：主数据层（唯一权威源）/ 实例候选层（管线产出，人工复核后生效）/ 过渡数据（非权威源，消费必带陈旧标记）
 - **规则库映射**：公理族与运行时规则组（路由/硬筛/治理/专家实例/输出）的交叉映射表——公理是断言，规则组是执行编排，分表登记
 - **评审机制**：准入四标准（描述清晰/逻辑正确/内容完备/极简表达）作构件入库门禁；双模型质检四元组（严重级别-问题描述-本体位置-修改建议）；争议人工仲裁
+- **构件状态登记（建模方案 §五.2，IT-05）**：例外式登记 `待裁量` 构件（待确认项/编译缺口/G2 未决争议承载者）+ 裁定依据，未列默认 `已确认`；与编译缺口登记镜像一致，G1/G2 裁定通过后更新。review_extract 解析 → review.json `construct_status` → 审阅页黄底虚框半透明视觉编码（专家一眼区分已确认 vs 待裁量）。**认知裁定态**与 `derived`（结构来源=规则结论类）/`definition_missing`（词典完备性）正交，三套编码语义各不同
 
 ## 七、SWRL 编译形态约束（Pellet 2.3.1 实测） [verified]
 
@@ -166,6 +167,14 @@ R 推导族条目编译为 `swrl:Imp` 时的**形态硬约束**——违反不�
 | **facet 具名 datatype 剥离**（限制⑩） | 实例级推理执行前剥离具名 datatype 声明（执行器内置 strip）；本体文件不因此改动，facet 校验由 L2 脚本+数据管线承接 |
 
 引擎边界注记：以上为 **Pellet 2.3.1** 实测结论。HermiT 复测定案：**不可对照**——HermiT 在 owlready2 通道拒跑含 builtin 的 SWRL 规则，HermiT 档定位=DL 层交叉验证（equivalentClass/disjoint/一致性，与 Pellet 完全同构），swrl_verified 只能由 Pellet 给出；双通道形态保留为 Pellet 硬要求（对 DL 层无副作用）。限制清单与削减实验矩阵见 `references/reasoner-limits.md`（限制⑨-⑬ + §六矩阵）。
+
+## 七b、流程/权限结构条款（D3a/b 形式化）
+
+> 词表权威 + 标准对齐表见 `references/bpmn-odrl-vocabulary.md`；编译指令见 `assets/prompt-generator.md` 输出格式 6/7。本节定结构骨架。
+
+- **流程（D3a，BPMN 本地核心词汇）**：`bpmn:Process` 含一组 `bpmn:Task`/`bpmn:Activity`，`bpmn:SequenceFlow`（sourceRef/targetRef）表达时序；每活动 IOPE 四属性（hasInput/hasOutput/hasPrecondition/hasEffect，**前提+效果必填**）。网关（Gateway）分支/并行、泳道（Lane）角色归属按需。时序约束/状态机封闭编 SWRL（状态/顺序属性原子，过 §七 形态硬约束，不押未实测 temporal builtin）。L2-PROCESS 校验。
+- **权限（D3b，ODRL W3C 标准词汇）**：`odrl:Policy` → permission/prohibition/duty 规则；自主档 Permission / 确认档 Duty / 禁止档 Prohibition；每规则 action+assignee 必填；同角色同动作禁 Permission∧Prohibition。X 行动族（决策权归人留痕）由此首次产 TTL 构件。L2-PERMISSION 校验 + SHACL 缺项辅助。
+- **四层口径裁定**（methodology-core §4.4）：流程构件归动作层时注明本次采用三层还是四层口径；动作层与「7+1」流程活动类对应须带 IOPE。
 
 ## 八、使用纪律
 

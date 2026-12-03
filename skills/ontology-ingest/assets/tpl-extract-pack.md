@@ -95,7 +95,7 @@
 | `parser.render_scale` | PDF 渲染 scale（默认 2.0≈144DPI）；`libreoffice_render`=是否探测到 soffice（office 全视觉渲染增强开关，false=substrate-only） |
 | `coverage.units_prepared` | 机械层就绪单元（render 或 substrate 备好，extraction=prepared）；`units_transcribed`=I2 LLM 转录完成单元（extraction=transcribed）。**准备态包 units_transcribed=0** |
 | `sections[].extraction` | `prepared`（机械层就绪，待 I2 转录）/ `transcribed`（I2 回填后）。**canonical 断言只约束准备态包**（全 prepared）；transcribed 回填后包显式非 canonical。**无 mechanical-only 终态——每单元都待 LLM 转录** |
-| `sections[].rendered_image` | 该单元渲染页图（PDF 每页/office LibreOffice 页图/图片原图）：name/sha256/bytes，引用 attachments/。无渲染（DOCX/XLSX/PPTX substrate-only）=null |
+| `sections[].rendered_image` | PDF 与 Office 的渲染逐页暂存，入包时复制页图及原 SHA-256。加密 PDF 用 `--password` 将同一密码交给文本层与渲染层。 该单元渲染页图（PDF 每页/office LibreOffice 页图/图片原图）：name/sha256/bytes，引用 attachments/。无渲染（DOCX/XLSX/PPTX substrate-only）=null |
 | `sections[].substrate` | 原生结构化精确文本（DOCX 结构化 md/XLSX 单元格网格/PPTX 位置 substrate）：text+text_sha256。**直抽比 OCR 更准**——LLM 在此做结构重建非重新 OCR。无 substrate（PDF/图片）=null |
 | `sections[].inventory` | 完整性 ground truth（交叉校验防 LLM 漏字）：kind/count/items_sha256/items。PDF 文本层行/XLSX 非空单元格/DOCX 段落+表格/PPTX shape 文本+备注。**image-only 页 items=[]（诚实边界：机械无法比对图内容漏转录，靠整页渲染呈现+IG1 目视）** |
 | `sections[].pictures` | 该单元内嵌图导出（DOCX word/media/PPTX 图片/XLSX 嵌入图）：name/sha256/bytes，需 I2 转录。无=[] |
@@ -118,7 +118,7 @@
 - **I1 准备态 md（脚手架，非最终）**：每单元 substrate（若有，DOCX/XLSX/PPTX 精确文本）+ 渲染图嵌入 `![[attachments/xxx.png]]`（若有）+ 内嵌图嵌入。**无 `## [s001]` 锚、无 `<!-- locator:... -->`、无 extraction/sensitive 锚**。
 - **I2 后最终 md（I3 机械脚本 `assemble_pack.py` 从 manifest.sections[].text 按序组装，非 LLM 合并）**：每源件单一 `<doc_id>.md`（落 pack 目录，与 attachments/ 同级），清洁布局保真 markdown——层级标题/md 表格/编号列表/`<br>` 多行单元格/多列分区/识别存疑节注记。**合并形态**（一份资料一份文档）：
   - **唯一 H1 = doc_id**（文档标题）；各单元标题层级**压实为 H2 起连续**（单元内唯一层级集合→从 H2 连续映射，保内部相对结构、去层级跳空，代码 fence 内不动）。
-  - 单元间 **`---` 分页节**（清洁分隔，非机器锚）；**空单元**（text 空）诚实占位「`## md_heading` + （空单元：无视觉内容，未转录）」。
+  - 单元间 **`---` 分页节**（清洁分隔，非机器锚）；**空单元**（text 空）诚实占位「`## md_heading` + （空单元：已核对为空）」。
   - **图嵌规范化**：转录中间态 `![[attachments/x]]` → 最终 **`![[x]]` 裸文件名**（Obsidian 全局文件名解析约定；附件名含 doc_id 前缀全局唯一）。
   - **机械保证**（脚本自校验 exit 1 若失败）：逐单元内容完备且按 manifest 序拼接（归一化子串单调游标，不丢弃）/ 图嵌计数守恒 / 清洁无机器锚 / source.sha 零回写。**按序/不丢弃是机械断言保证，不靠 LLM 合并纪律**（铁律 4）。
 - **图样保真呈现规则**（s1-handoff-contract §二，按 unit_type 分派）：
@@ -170,6 +170,7 @@
   "semantic_hint": ["…9+1 词表"],
   "uncertain": [{"region": "…", "issue": "模糊|遮挡|歧义|OCR误读", "candidate_readings": ["候选读法1", "候选读法2"]}],
   "not_transcribed": [{"region": "…", "reason": "装饰图|二维码|水印个人标识|纯背景"}],
+  "empty_reason": "blank|decoration|null",
   "personal_info_present": false,
   "personal_info_regions": [{"region": "…", "kind": "人名|证件号|联系方式|机构名歧义", "reading": "照录原文"}],
   "confidence_note": "…"
@@ -184,10 +185,14 @@
 3. **完整性交叉校验**（§五.1）：inventory.items 逐项归一化后须出现在 transcription；缺失→gap（kind=inventory-miss，pending IG1）或重转录。substrate 单元另核 substrate.text 关键 token 覆盖。
 4. **机械层零触碰**——rendered_image/substrate/inventory/pictures 的 sha 锚复核未被改动（LLM 只填 text/transcribe_meta，不改机械字段）。
 5. uncertain 保留进 gaps（kind=uncertain-reading，note 挂候选读法），IG1 呈报人核。
-6. not_transcribed 登记（装饰/水印剔除留痕）；personal_info_present=true→sensitive_flags 追加「个人信息」+ **personal_info_regions 落位**（S2 精确脱敏 checklist，s1-handoff-contract §四）。
+6. 将 not_transcribed 与 empty_reason 记录到 transcribe_meta。确证空白用 blank，全为装饰用 decoration 并逐处说明；存疑单元保留 uncertain。personal_info_present=true→sensitive_flags 追加「个人信息」+ **personal_info_regions 落位**（S2 精确脱敏 checklist，s1-handoff-contract §四）。
 7. 回填计数如实呈报（失败退占位+如实报计数）；**回填后包显式非 canonical**；I2 只逐单元回填 manifest.sections[].text + md_heading，**最终清洁合并 md 由 I3 机械脚本 `assemble_pack.py` 按 manifest sections 序组装**（§三合并形态；节序↔manifest 一一对应、按序/不丢弃由脚本构造+自校验机械保证，非 LLM 合并）。
 
 ### 五.1 完整性交叉校验断言（机械，防 LLM 漏字）
+
+- `extraction=transcribed` 时 `text` 须为字符串。空字符串只用于有源证据支持的空白或装饰单元。含图的空正文须有 `transcribe_meta.empty_reason`，装饰须另有 `not_transcribed` 的位置和原因。
+- 图样节须嵌入本节实际附件。核对 section 和 manifest 中的附件记录、磁盘文件字节数与 SHA-256。标记个人信息时须登记位置、类别和正文里的原文。
+- 完整性未通过时 exit 1，保留该包已有 MD。检查全过且 manifest 在组装期间保持一致时，以原子替换生成最终 MD。
 
 - **inventory 覆盖**：对每节 inventory.items 每项，归一化后检查是否为 transcription 归一化文本的子串；缺失项→gap（inventory-miss，locator 挂节，note 挂缺失 token）。**归一化配方（成文，防误剥致伪报）**：NFKC + 小写 → **只剥已知 HTML 标签**（`<br>` 换行 + 内联 `b|i|u|em|strong|sub|sup|p|span`，标签剥但内容留）→ 保留 `数字 / 拉丁字母 / 中文 / % / 小数点`（剥其余标点空白）。**禁用宽泛 `<[^>]+>` 剥标签**——PDF 内容性比较运算符（如 `<50万` 的 `<`）会被误剥致伪报缺失。保留拉丁字母比纯 CJK+数字更严（能抓漏掉的产品代码/英文词）。**判内容完备性非语义准确**（运算符对错/读法歧义留 IG1 人核，inventory 覆盖只判 token 在场）。
 - **substrate 覆盖**（DOCX/XLSX/PPTX）：substrate.text 的段落/单元格关键 token 同法核对（substrate 是精确文本 ground truth，LLM 结构重建不得丢内容）。

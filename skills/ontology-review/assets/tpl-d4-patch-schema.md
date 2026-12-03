@@ -126,7 +126,7 @@ patch_id  = "P-d4-" + SHA256(UTF8(canonical))[0:12]
 
 ## 6. report 回读（离线闭环，⑦e）
 
-D4 抽屉 `<input type="file">` FileReader 读编排器产出的 `patch-report.json`→渲染：
+D4 抽屉通过 FileReader 读取编排器产出的 `patch-report.json`。报告的 `patch_id`、`baseline.sha256`、`source.channel` 与 `source.ref` 均匹配当前导出状态时，页面显示校验结论。其他报告提供只读预览。
 
 | report 块 | UI 呈现 |
 |---|---|

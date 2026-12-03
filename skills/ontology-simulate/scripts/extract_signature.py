@@ -35,7 +35,7 @@ from review_extract import parse_ttl, file_sha  # noqa: E402
 INSTANCE_SCHEMA = {
     "说明": "实例 JSON 契约（编译 agent 唯一输出格式；check_instance.py 机械校验）",
     "fields": {
-        "scenario": "场景一句话描述（虚构画像摘要，供报告溯源）",
+        "scenario": "场景一句话描述（按 T0 登记的画像轨道写摘要，供报告溯源）",
         "individuals": [
             {
                 "name": "个体标识（camelCase 英文，如 indBill1；映射为 :name）",
@@ -51,7 +51,9 @@ INSTANCE_SCHEMA = {
     "纪律": [
         "零臆造：只能引用签名内的类/属性/受控值，编造即被 check_instance 拦截（exit 1）",
         "derived 类不得出现在 individuals.classes——结论类由推理器物化产出，不进输入",
-        "画像虚构：真实客户数据不进模拟（与黄金用例五项遮盖同构）",
+        "受控真实轨（T0）：可保留真实案例的业务要素，产物只写受控目录，不进版本控制、不外发",
+        "两类轨道均须将姓名、证件号、联系方式等真实客户个人标识替换为虚构代称，场景与业务诉求也适用",
+        "对外分发或无受控目录时使用虚构画像，沿用黄金用例的五项遮盖口径",
     ],
 }
 

@@ -2,7 +2,7 @@
 # -*- coding: utf-8 -*-
 """run_suite_tests.py —— 本体能力套件统一验收入口。
 
-以 examples/ 虚构载体为 fixture，编排套件 README 验收表 T1-T15 + py_compile，
+以 examples/ 虚构载体为 fixture，编排套件 README 验收表 T0-T29，
 替代分散的手工命令组合；CI（.github/workflows/tests.yml）消费本入口。
 
 设计纪律：
@@ -153,14 +153,20 @@ class SuiteTests:
 
     # ---- T1 review self_test 全链 ----
     def t1_self_test(self):
-        p = self.py(self.script("ontology-review", "self_test.py"),
-                    "--runs", self.run)
-        m = re.search(r"PASS (\d+) / FAIL (\d+)", p.stdout)
-        ok = (p.returncode == 0 and m and m.group(2) == "0"
-              and int(m.group(1)) >= 10)
-        self.record("T1", "review self_test（E1-E14）",
-                    "PASS" if ok else "FAIL",
-                    m.group(0) if m else (p.stderr or p.stdout)[-200:])
+        p = self.py(self.script("ontology-review", "self_test.py"), "--runs", self.run)
+        matches = re.findall(r"^(PASS|FAIL|SKIP) (E\d+) ", p.stdout, re.M)
+        required = {"E%d" % n for n in range(1, 18)}
+        actual = {cid for _, cid in matches}
+        ok = (p.returncode == 0 and len(matches) == len(required) and actual == required
+              and all(status == "PASS" or (status, cid) == ("SKIP", "E9")
+                      for status, cid in matches))
+        if ok:
+            detail = "E1–E17 均有结论"
+            if ("SKIP", "E9") in matches:
+                detail += "｜E9 缺 Node.js"
+        else:
+            detail = "缺失 %s｜结果 %s｜%s" % (sorted(required - actual), matches, p.stderr[-200:])
+        self.record("T1", "review self_test（E1-E17）", "PASS" if ok else "FAIL", detail)
 
     # ---- T2 golden-cases schema ----
     def t2_golden_schema(self):
@@ -253,7 +259,7 @@ class SuiteTests:
                     "--ttl", self.ttl, "--signature", self.sig,
                     "--json-output", out,
                     "--cache-dir", os.path.join(self.tmp, "cache"))
-        if p.returncode == 2:
+        if p.returncode == 2 and "未找到 Java" in (p.stdout + p.stderr):
             self.record("T8", "simulate_reason demo1 物化", "SKIP",
                         "Java 环境不可用（引擎 exit 2），L3 降级登记")
             return
@@ -402,12 +408,20 @@ class SuiteTests:
         if not f_ok:
             fails.append("f")
 
+        guard_test = os.path.join(self.root, "scripts", "test_patch_regression.py")
+        guard = self.py(guard_test, *(["--skip-java"] if self.skip_java else []))
+        if guard.returncode:
+            fails.append("guard")
+            details.append("守护反例 FAIL：" + guard.stderr[-900:])
+        else:
+            details.append("S6/R2 守护反例 " + guard.stderr.strip().splitlines()[-1])
+
         after = {p: sha256(p) for p in (self.ttl, self.cases)}
         zero_writeback = before == after
         if not zero_writeback:
             fails.append("zero-writeback")
         ok = not fails
-        self.record("T11", "R2 增量 patch（6 子例）",
+        self.record("T11", "R2 增量 patch 与 S6/R2 守护回归",
                     "PASS" if ok else "FAIL",
                     "｜".join(details) + ("｜零回写 ✓" if zero_writeback else "｜零回写 ✗"))
 
@@ -607,7 +621,9 @@ class SuiteTests:
                 and D.get("schema_version") == "1.1" and bool(D.get("iri_map")))
         if a_ok:
             html = open(page, encoding="utf-8").read()
-            toks = ["GRAPHS", "print-only", "data-anchor-graph", "d4-toggle", "axiom_graph"]
+            toks = ["GRAPHS", "print-only", "data-anchor-graph", "d4-toggle", "axiom_graph",
+                    "CONFIDENCE_STYLE", "unconfirmed", "sec-quicktest", "data-quicktest",
+                    "D4_TRANSPORT", "renderPatchReport"]
             blocks = re.findall(r"<script>(.*?)</script>", html, re.S)
             a_ok = (all(t in html for t in toks) and "__DATA_JSON__" not in html
                     and len(blocks) == 4)
@@ -1431,6 +1447,317 @@ class SuiteTests:
                     "PASS" if ok else "FAIL",
                     "topology/cli-doctor/ingest_opinions exit0" if ok else "fails=%s" % fails)
 
+    # ---- T23 单规则快测（IT-08：纯函数层 + Java 实跑层）----
+    def t23_quick_test(self):
+        sim = os.path.join(self.skills, "ontology-simulate", "scripts")
+        rev = os.path.join(self.skills, "ontology-review", "scripts")
+        code = (
+            "import sys, json; sys.path.insert(0, r'%s'); sys.path.insert(0, r'%s'); "
+            "import quick_test as QT, simulate_reason as SR; "
+            "nt = ('<http://x#ruleR1> <http://www.w3.org/1999/02/22-rdf-syntax-ns#type> <http://www.w3.org/2003/11/swrl#Imp> .\\n' "
+            "'<http://x#ruleR3> <http://www.w3.org/1999/02/22-rdf-syntax-ns#type> <http://www.w3.org/2003/11/swrl#Imp> .\\n'); "
+            "ko = SR.list_rules(QT.keep_only_rule(nt, 'ruleR3')); "
+            "da = SR.list_rules(QT.drop_all_rules(nt)); "
+            "m = QT.head_matcher({'head_atoms':[{'atom_type':'ClassAtom','predicate':'NonDiscountable'}]}); "
+            "hit = m(['<http://x#indBill1> <http://www.w3.org/1999/02/22-rdf-syntax-ns#type> <http://x#NonDiscountable> .'], {'indBill1'}); "
+            "sig = {'rules':[{'id':'ruleR3','body_atoms':[{'atom_type':'ClassAtom','predicate':'Bill','arguments':['?b']},{'atom_type':'DatavaluedPropertyAtom','predicate':'creditRating','arguments':['?c','A']}],'head_atoms':[]}]}; "
+            "hints = QT.sufficiency_hints(sig,'ruleR3',{'individuals':[{'name':'indBill1','classes':['Bill'],'facts':{}}],'relations':[]}); "
+            "l14 = QT.limit14_suspect(sig,'ruleR3','/nonexistent.ttl'); "
+            "print(json.dumps({'ko':ko,'da':da,'hit':len(hit),'hints':len(hints),'md':QT.md_key_of('ruleR3'),'l14s':l14['suspect']}))"
+        ) % (sim, rev)
+        p = self.py("-c", code)
+        try:
+            d = json.loads(p.stdout.strip().splitlines()[-1])
+        except (ValueError, IndexError):
+            self.record("T23", "单规则快测（IT-08）", "FAIL", (p.stderr or p.stdout)[:200])
+            return
+        ok_fn = (d["ko"] == ["ruleR3"] and d["da"] == [] and d["hit"] == 1
+                 and d["md"] == "R3" and d["l14s"] is False and d["hints"] >= 1)
+        if self.skip_java:
+            self.record("T23", "单规则快测（IT-08 纯函数层）", "PASS" if ok_fn else "FAIL",
+                        "keep_only=%s/drop_all=%s/head命中=%d/md=%s/⑭=%s/hints=%d（Java层skip）"
+                        % (d["ko"], d["da"], d["hit"], d["md"], d["l14s"], d["hints"]))
+            return
+        before = {p: sha256(p) for p in (self.ttl, self.cases)}
+        inst = os.path.join(self.tmp, "t23_inst.json")
+        with open(inst, "w", encoding="utf-8") as fh:
+            json.dump({"scenario": "T23 快测", "query": "ruleR3 fires?",
+                       "individuals": [{"name": "indBill1", "classes": ["Bill"]},
+                                       {"name": "indAcc1", "classes": ["Acceptor"],
+                                        "facts": {"creditRating": "A"}}],
+                       "relations": [{"prop": "hasAcceptor", "from": "indBill1",
+                                      "to": "indAcc1"}]}, fh)
+        qt = self.script("ontology-simulate", "quick_test.py")
+        out = os.path.join(self.tmp, "t23_result.json")
+        cache = os.path.join(self.tmp, "t23cache")
+        pq = self.py(qt, "--rule", "ruleR3", "--instance", inst, "--ttl", self.ttl,
+                     "--signature", self.sig, "--json-output", out, "--cache-dir", cache)
+        if pq.returncode == 2 and "未找到 Java" in (pq.stdout + pq.stderr):
+            self.record("T23", "单规则快测（IT-08）", "PASS" if ok_fn else "FAIL",
+                        "纯函数%s｜Java 层缺环境" % ("通过" if ok_fn else "失败"))
+            return
+        if pq.returncode != 0:
+            self.record("T23", "单规则快测（IT-08）", "FAIL", (pq.stderr or pq.stdout)[-200:])
+            return
+        r = json.load(open(out, encoding="utf-8"))
+        out2 = os.path.join(self.tmp, "t23_result2.json")
+        pq2 = self.py(qt, "--rule", "ruleR3", "--instance", inst, "--ttl", self.ttl,
+                      "--signature", self.sig, "--json-output", out2, "--cache-dir", cache)
+        r2 = json.load(open(out2, encoding="utf-8")) if pq2.returncode == 0 else {}
+        det = (r.get("contributed_triples") == r2.get("contributed_triples")
+               and r.get("fires") == r2.get("fires"))
+        after = {p: sha256(p) for p in (self.ttl, self.cases)}
+        zw = before == after
+        fired = [(t["subject"], t["predicate"], t["object"])
+                 for t in r.get("contributed_triples", [])]
+        ok = (ok_fn and r.get("fires") == "fires"
+              and ("indBill1", "type", "NonDiscountable") in fired
+              and r.get("zero_writeback") and det and zw)
+        self.record("T23", "单规则快测（IT-08 纯函数+Java实跑）", "PASS" if ok else "FAIL",
+                    "纯函数%s｜ruleR3 fires=%s 贡献%s｜双跑%s｜零回写%s"
+                    % ("✓" if ok_fn else "✗", r.get("fires"), fired,
+                       "一致" if det else "✗", "✓" if zw else "✗"))
+
+    # ---- T24 流程/权限形式化（D3a/b：L2 检查 + SHACL ODRL + Java 黄金用例）----
+    def t24_process_permission(self):
+        v = self.script("ontology-model", "validate_ontology.py")
+        ds = self.script("ontology-model", "derive_shacl.py")
+        vs = self.script("ontology-model", "validate_shacl.py")
+        perm_ttl = (
+            "@prefix : <http://example.org/t24#> .\n"
+            "@prefix odrl: <http://www.w3.org/ns/odrl/2/> .\n"
+            "@prefix owl: <http://www.w3.org/2002/07/owl#> .\n"
+            ":roleA a owl:Class . :actX a owl:Class .\n"
+            ":pol a odrl:Policy ; odrl:permission :r1 ; odrl:prohibition :r2 .\n"
+            ":r1 a odrl:Permission ; odrl:assignee :roleA ; odrl:action :actX .\n"
+            ":r2 a odrl:Prohibition ; odrl:assignee :roleA ; odrl:action :actX .\n")
+        proc_ttl = (
+            "@prefix : <http://example.org/t24#> .\n"
+            "@prefix bpmn: <http://www.omg.org/spec/BPMN/20100524/MODEL#> .\n"
+            "@prefix owl: <http://www.w3.org/2002/07/owl#> .\n"
+            ":t1 a bpmn:Task ; bpmn:hasInput :i1 ; bpmn:hasOutput :o1 .\n"
+            ":sf1 a bpmn:SequenceFlow ; bpmn:sourceRef :t1 ; bpmn:targetRef :tGhost .\n")
+        pp = os.path.join(self.tmp, "t24_perm.ttl")
+        bp = os.path.join(self.tmp, "t24_proc.ttl")
+        with open(pp, "w", encoding="utf-8") as fh:
+            fh.write(perm_ttl)
+        with open(bp, "w", encoding="utf-8") as fh:
+            fh.write(proc_ttl)
+
+        def findings(ttl, tag, cid):
+            jout = os.path.join(self.tmp, "t24_%s.json" % tag)
+            p = self.py(v, ttl, "--json-output", jout)
+            try:
+                d = json.load(open(jout, encoding="utf-8"))
+            except (OSError, ValueError):
+                d = {}
+            return p.returncode, [f for f in d.get("findings", []) if f.get("check_id") == cid]
+
+        perm_rc, perm_f = findings(pp, "perm", "L2-PERMISSION")
+        proc_rc, proc_f = findings(bp, "proc", "L2-PROCESS")
+        fix_rc, fix_perm = findings(self.ttl, "fixperm", "L2-PERMISSION")
+        _, fix_proc = findings(self.ttl, "fixproc", "L2-PROCESS")
+        perm_err = sum(1 for f in perm_f if f["severity"] == "error")
+        proc_err = sum(1 for f in proc_f if f["severity"] == "error")
+        # SHACL ODRL 派生双跑字节等 + 缺项检出（Duty 缺 action）
+        sh1 = os.path.join(self.tmp, "t24_sh1.ttl")
+        sh2 = os.path.join(self.tmp, "t24_sh2.ttl")
+        d1 = self.py(ds, pp, "--output-shapes", sh1, "--report", os.path.join(self.tmp, "t24_rp1.json"))
+        self.py(ds, pp, "--output-shapes", sh2, "--report", os.path.join(self.tmp, "t24_rp2.json"))
+        sha_eq = (os.path.exists(sh1) and os.path.exists(sh2)
+                  and open(sh1, "rb").read() == open(sh2, "rb").read())
+        dp = os.path.join(self.tmp, "t24_duty.ttl")
+        with open(dp, "w", encoding="utf-8") as fh:
+            fh.write(perm_ttl + ":r3 a odrl:Duty ; odrl:assignee :roleA .\n")
+        dsh = os.path.join(self.tmp, "t24_dsh.ttl")
+        self.py(ds, dp, "--output-shapes", dsh, "--report", os.path.join(self.tmp, "t24_dr.json"))
+        vj = os.path.join(self.tmp, "t24_vs.json")
+        self.py(vs, dp, dsh, "--json-output", vj)
+        try:
+            conforms = json.load(open(vj, encoding="utf-8")).get("conforms")
+        except (OSError, ValueError):
+            conforms = None
+        ok_l1 = (perm_rc == 1 and perm_err >= 1 and proc_rc == 1 and proc_err >= 1
+                 and fix_rc == 0 and not fix_perm and not fix_proc
+                 and d1.returncode == 0 and sha_eq and conforms is False)
+        if self.skip_java:
+            self.record("T24", "流程/权限形式化（D3a/b 纯rdflib层）", "PASS" if ok_l1 else "FAIL",
+                        "ODRL冲突%derr/BPMN悬挂%derr/票据零误杀/SHACL双跑%s/缺项检出%s（Java层skip）"
+                        % (perm_err, proc_err, sha_eq, conforms is False))
+            return
+        # 层2：Java 实跑禁止档 SWRL 黄金用例（纯属性原子规则，无 builtin，稳定）
+        base_ttl = (
+            "@prefix : <http://example.org/t24#> .\n"
+            "@prefix owl: <http://www.w3.org/2002/07/owl#> .\n"
+            "@prefix swrl: <http://www.w3.org/2003/11/swrl#> .\n"
+            "<http://example.org/t24> a owl:Ontology .\n"
+            ":Execution a owl:Class .\n:ProhibitedExecution a owl:Class .\n"
+            ":prohibitedAction a owl:ObjectProperty .\n:actModify a owl:NamedIndividual .\n"
+            ":vE a swrl:Variable .\n:vA a swrl:Variable .\n"
+            ":ruleProhib a swrl:Imp ;\n"
+            "  swrl:body ( [ a swrl:ClassAtom ; swrl:classPredicate :Execution ; swrl:argument1 :vE ]\n"
+            "    [ a swrl:IndividualPropertyAtom ; swrl:propertyPredicate :prohibitedAction ;"
+            " swrl:argument1 :vE ; swrl:argument2 :vA ] ) ;\n"
+            "  swrl:head ( [ a swrl:ClassAtom ; swrl:classPredicate :ProhibitedExecution ;"
+            " swrl:argument1 :vE ] ) .\n")
+        bt = os.path.join(self.tmp, "t24_base.ttl")
+        with open(bt, "w", encoding="utf-8") as fh:
+            fh.write(base_ttl)
+        cases = {"meta": {"schema_version": "1.0", "scenario": "T24 禁止档", "source": "tmp"},
+                 "cases": [{"id": "GC-T24-1", "kind": "expert_seed", "seed": "indE",
+                            "gen": "禁止档执行", "desc": "执行禁止动作→ProhibitedExecution",
+                            "ttl": ":indE a :Execution ; :prohibitedAction :actModify .",
+                            "expect": [["in_class", "indE", "ProhibitedExecution"]]}]}
+        cj = os.path.join(self.tmp, "t24_cases.json")
+        with open(cj, "w", encoding="utf-8") as fh:
+            json.dump(cases, fh, ensure_ascii=False)
+        rgc = self.script("ontology-model", "run_golden_cases.py")
+        gj = os.path.join(self.tmp, "t24_golden.json")
+        gp = self.py(rgc, bt, cj, "--json-output", gj)
+        if gp.returncode == 2 and "未找到 Java" in (gp.stdout + gp.stderr):
+            self.record("T24", "流程/权限形式化（D3a/b）", "PASS" if ok_l1 else "FAIL",
+                        "纯 Python%s｜Java 层缺环境" % ("通过" if ok_l1 else "失败"))
+            return
+        java_ok = False
+        try:
+            gd = json.load(open(gj, encoding="utf-8"))
+            java_ok = (gp.returncode == 0 and gd["summary"]["fail"] == 0
+                       and gd["summary"]["pass"] >= 1)
+        except (OSError, ValueError, KeyError):
+            pass
+        ok = ok_l1 and java_ok
+        self.record("T24", "流程/权限形式化（D3a/b 纯rdflib+Java实跑）", "PASS" if ok else "FAIL",
+                    "L2:%s｜ODRL冲突%derr/BPMN悬挂%derr/票据零误杀/SHACL双跑%s/缺项%s｜Java禁止档%s"
+                    % (ok_l1, perm_err, proc_err, sha_eq, conforms is False, java_ok))
+
+    def t25_simulation_regression(self):
+        test = os.path.join(self.root, "scripts", "test_simulation_regression.py")
+        proc = self.py(test, *(["--skip-java"] if self.skip_java else []))
+        detail = "布尔 / 签名 / 执行状态 / 归因 / 双 locale / 快测回读"
+        if "skipped=" in proc.stderr:
+            detail += "（含跳过项，见独立测试入口）"
+        self.record("T25", "P1 模拟与快测回归", "PASS" if proc.returncode == 0 else "FAIL",
+                    detail if proc.returncode == 0 else (proc.stderr or proc.stdout)[-2000:])
+
+    def t26_review_ingest_regression(self):
+        test = os.path.join(self.root, "scripts", "test_review_ingest_regression.py")
+        proc = self.py(test, *(["--skip-java"] if self.skip_java else []))
+        detail = "同源隔离 / 快测与补丁回读绑定 / I3 完整性及旧 MD 保留"
+        if "skipped=" in proc.stderr or self.skip_java:
+            detail += "（降级档）"
+        self.record("T26", "P1 审阅与进料回归", "PASS" if proc.returncode == 0 else "FAIL",
+                    detail if proc.returncode == 0 else (proc.stderr or proc.stdout)[-2000:])
+
+    def t27_p2_regression(self):
+        proc = self.py(os.path.join(self.root, "scripts", "test_p2_regression.py"))
+        detail = "加密 PDF / SHACL / SWRL / 审阅目录与流程权限 / 评分 / 验收守护 / 输出保护"
+        if "skipped=" in proc.stderr:
+            detail += "（含依赖缺失的跳过项）"
+        self.record("T27", "P2 套件回归", "PASS" if proc.returncode == 0 else "FAIL",
+                    detail if proc.returncode == 0 else (proc.stderr or proc.stdout)[-2200:])
+
+    def t28_entry_contracts(self):
+        issues = []
+        ingest = os.path.join(self.skills, "ontology-ingest")
+        with open(os.path.join(ingest, "SKILL.md"), encoding="utf-8") as fh:
+            link = re.search(r"\]\(([^)]*/s1-handoff-contract\.md)\)", fh.read())
+        expected = os.path.join(self.skills, "ontology-model", "references", "s1-handoff-contract.md")
+        if not (link and os.path.isfile(expected)
+                and os.path.realpath(os.path.join(ingest, link.group(1))) == os.path.realpath(expected)):
+            issues.append("S1 接缝链接未从 ingest Skill 根解析到 model 契约")
+
+        cli = os.path.join(self.root, "scripts", "ontology_cli.py")
+        out = os.path.join(self.tmp, "t28_signature.json")
+        signature = self.py(cli, "simulate", "signature", self.ttl, "--output", out)
+        if signature.returncode:
+            issues.append("simulate signature: " + signature.stderr[-180:])
+        else:
+            with open(out, encoding="utf-8") as fh:
+                policy = json.load(fh)["instance_schema"]
+            rules = policy["纪律"]
+            if not ("T0" in policy["fields"]["scenario"]
+                    and any("受控真实轨" in rule and "不外发" in rule for rule in rules)
+                    and any(all(word in rule for word in ("姓名", "证件号", "联系方式", "虚构代称"))
+                            for rule in rules)
+                    and any(all(word in rule for word in ("对外分发", "无受控目录", "虚构画像"))
+                            for rule in rules)):
+                issues.append("签名缺 T0 画像双轨或个人标识纪律")
+
+        help_result = self.py(cli, "--help")
+        help_text = help_result.stdout.partition("能力地图:")[2].partition("示例:")[0]
+        routes = set()
+        group = None
+        for line in help_text.splitlines():
+            heading = re.match(r"^  \[([\w-]+)\]", line)
+            if heading:
+                group = heading.group(1)
+            action = re.match(r"^    ([\w-]+)\s", line)
+            if group and action:
+                routes.add((group, action.group(1)))
+        if help_result.returncode or not routes:
+            issues.append("无法读取 CLI 能力地图")
+        else:
+            for name in ("README.md", "README.en.md"):
+                with open(os.path.join(self.root, name), encoding="utf-8") as fh:
+                    rows = re.findall(r"^\| \*\*([\w-]+)\*\* \| ([^|]+) \|", fh.read(), re.M)
+                documented = [(group, action) for group, cell in rows
+                              for action in re.findall(r"`([\w-]+)`", cell)]
+                missing, extra = routes - set(documented), set(documented) - routes
+                if missing or extra or len(documented) != len(set(documented)):
+                    issues.append("%s 缺 %s｜多 %s｜重复 %d 项" %
+                                  (name, sorted(missing), sorted(extra),
+                                   len(documented) - len(set(documented))))
+        self.record("T28", "P3 入口契约", "FAIL" if issues else "PASS",
+                    "｜".join(issues) if issues else "S1 链接 / 画像双轨 / 中英文 CLI %d 项一致" % len(routes))
+
+    def t29_distribution(self):
+        review_json = os.path.join(self.tmp, "t29-review.json")
+        review_html = os.path.join(self.tmp, "t29-review.html")
+        cli = os.path.join(self.root, "scripts", "ontology_cli.py")
+        commands = [
+            ("extract", self.run, "--output", review_json),
+            ("page", review_json, "--run-name", "票据贴现_20261026", "--output", review_html),
+        ]
+        for command in commands:
+            proc = self.py(cli, "review", *command)
+            if proc.returncode:
+                self.record("T29", "分发示例与站点", "FAIL",
+                            "review %s: %s" % (command[0], (proc.stderr or proc.stdout)[-500:]))
+                return
+
+        opinions = os.path.join(self.ex, "审阅与意见")
+        site = os.path.join(self.root, "docs")
+        copies = {
+            review_json: [os.path.join(self.run, "review.json"), os.path.join(opinions, "票据贴现_review.json")],
+            review_html: [os.path.join(self.run, "审阅页.html"), os.path.join(opinions, "票据贴现_审阅页.html"),
+                          os.path.join(site, "demo.html")],
+        }
+        issues = []
+        for generated, paths in copies.items():
+            digest = sha256(generated)
+            for path in paths:
+                if not os.path.isfile(path) or sha256(path) != digest:
+                    issues.append("需重新生成 " + os.path.relpath(path, self.root))
+
+        with open(os.path.join(site, "index.html"), encoding="utf-8") as fh:
+            homepage = fh.read()
+        skills = {name for name in os.listdir(self.skills)
+                  if os.path.isfile(os.path.join(self.skills, name, "SKILL.md"))}
+        if set(re.findall(r"<h3>(ontology-[\w-]+)</h3>", homepage)) != skills:
+            issues.append("首页管线与分发 Skill 清单不一致")
+        if set(re.findall(r"<code>/(ontology-[\w-]+)</code>", homepage)) != skills:
+            issues.append("首页触发命令与分发 Skill 清单不一致")
+        with open(os.path.join(self.root, "README.md"), encoding="utf-8") as fh:
+            test_ids = re.findall(r"^\| T(\d+) \|", fh.read(), re.M)
+        coverage = "T0-T%d" % max(map(int, test_ids))
+        if set(re.findall(r"T0-T\d+", homepage)) != {coverage}:
+            issues.append("首页验收范围应为 " + coverage)
+        if 'href="demo.html"' not in homepage or "ontology_cli.py ingest parse " not in homepage:
+            issues.append("首页缺少 Demo 链接或 ingest CLI 示例")
+
+        self.record("T29", "分发示例与站点", "FAIL" if issues else "PASS",
+                    "｜".join(issues) if issues else "两份 JSON、三份 HTML 与 CLI 重建一致，首页入口一致")
+
     def run_all(self):
         self.check_fixtures()
         # F08：逐测隔离——单测崩溃登记 FAIL 不中断全批（原顺序裸调一崩全崩）
@@ -1442,6 +1769,9 @@ class SuiteTests:
             self.t14_ingest, self.t15_sparql, self.t16_ab_vocab,
             self.t17_swrl_lint, self.t18_diff, self.t19_precheck,
             self.t20_builtin, self.t21_correctness, self.t22_coverage,
+            self.t23_quick_test, self.t24_process_permission, self.t25_simulation_regression,
+            self.t26_review_ingest_regression, self.t27_p2_regression, self.t28_entry_contracts,
+            self.t29_distribution,
         ]
         for t in tests:
             try:

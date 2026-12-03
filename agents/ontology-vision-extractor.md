@@ -28,7 +28,7 @@ tools: Read, Glob, Grep
 
 ## 输出格式
 
-`assets/tpl-extract-pack.md` §五 page-transcribe schema 1.1 是格式权威（schema_version/mode/doc_id/section_id/source_image/source_sha256/substrate_used/transcription/semantic_hint/uncertain/not_transcribed/personal_info_present/confidence_note + **接缝 affordance：unit_type/md_heading/personal_info_regions**；verification_status 准备态 null 由主会话设）。字段裁定见同模板 §二、图样保真呈现规则见 §三。image-extract 兼容模式输出 vision-extract schema 1.0（含 structured）。执行细则与常见陷阱见 `assets/prompt-vision-extract.md`（相对 ontology-ingest skill 根：Claude Code=`.claude/skills/ontology-ingest/`，独立套件=`skills/ontology-ingest/`；转录前必读）；接缝接口权威=ontology-model `references/s1-handoff-contract.md`。
+`assets/tpl-extract-pack.md` §五 page-transcribe schema 1.1 是格式权威（schema_version/mode/doc_id/section_id/source_image/source_sha256/substrate_used/transcription/semantic_hint/uncertain/not_transcribed/empty_reason/personal_info_present/confidence_note + **接缝 affordance：unit_type/md_heading/personal_info_regions**；verification_status 准备态 null 由主会话设）。字段裁定见同模板 §二、图样保真呈现规则见 §三。image-extract 兼容模式输出 vision-extract schema 1.0（含 structured）。执行细则与常见陷阱见 `assets/prompt-vision-extract.md`（相对 ontology-ingest skill 根：Claude Code=`.claude/skills/ontology-ingest/`，独立套件=`skills/ontology-ingest/`；转录前必读）；接缝接口权威=ontology-model `references/s1-handoff-contract.md`。
 
 主会话传入：单元渲染图路径（用 Read 直接读图，二进制不进主会话上下文）+ doc_id + section_id + manifest 对应 rendered_image/pictures sha256（填入 source_sha256 校验位，你不计算哈希）+ substrate 文本（若有，取精确文本）+ inventory（完整性 ground truth，转录后自查覆盖）。
 

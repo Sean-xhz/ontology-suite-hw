@@ -143,5 +143,5 @@ ingest 按本契约产出五类 affordance（落地见 ingest tpl-extract-pack /
 - **O1 原生矢量保图边界**：PPTX 原生矢量图样（GROUP/矢量箭头）substrate-only 档无图片载体（pictures 只导出 raster，rendered_image=null），「原图视觉重解读」fallback 不闭合；内容不丢（substrate bbox 承载身份/位置），S1 消费 substrate 位置结构 + IG1 目视源件兜底；可选整页渲染增强（LibreOffice 可用时）。详见 §1.2 澄清 + ingest parsing-limits ⑱。
 - **O2 联合消费边界**：substrate-exact 图样类原图仅含关系 glyphs（无节点文字/编号）时，纯 Read 原图不足以独立重建拓扑，须 Read 原图（关系）+ substrate bbox/文本（身份）联合消费（§六.2 联合消费条款）。
 - **图样保真增量载体依赖**：连接符/方向/节点形态级拓扑增量可在线性流程图验证；分支/并行/泳道/循环级增量须含此类绘制结构的载体才能验证（线性流程载体无此类结构可证，非设计缺陷）。
-- BPMN2.0/OWL-S 形式化仍为 model 扩展位（MVP 降级 md 结构化描述）；本契约的图样保真向前兼容——无论 S1 现在降级 md 还是将来编译 BPMN，原图保真都对。
+- BPMN 流程（D3a）/ODRL 权限（D3b）已形式化（model 1.16.0）；本契约图样保真向前兼容——原图保真对萃取与编译都对。
 - 质量回流（下游→ingest 重转录）暂缓，本契约不含回流入口；待后续批次。

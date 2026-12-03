@@ -2,6 +2,19 @@
 
 > semver（MAJOR.MINOR.PATCH）：MAJOR=执行契约不兼容变更（I 阶段/闸门/喂入契约）；MINOR=新增能力或条款；PATCH=措辞与修正。当前版本登记于 SKILL.md frontmatter `metadata.version`。子协议版本（pack schema / page-transcribe schema）独立登记，不随 skill 版本联动。
 
+## 2.2.6 (2026-12-02)
+
+- 修正进料 Skill 指向 S1 交接契约的链接。
+
+## 2.2.5 (2026-12-02)
+
+- 加密 PDF 支持密码解析和渲染。页图逐页暂存，降低长文档渲染的内存占用。
+- 组装时检查 MD 输出位置和文件身份。
+
+## 2.2.4 (2026-12-02)
+
+- I3 核对正文、源文本清单、附件与个人信息位置。检查通过后原子更新 MD，失败时保留已有文件。
+
 ## 2.2.3 (2026-11-26)
 - assemble 标题压实/唯一 H1 检查加代码 fence 感知（防含 # 注释行合法包误拒）；manifest render_scale 记实际 args 值（防元数据漂移）。
 - pack schema 不变。

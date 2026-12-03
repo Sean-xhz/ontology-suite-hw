@@ -35,11 +35,19 @@ XSD_PATTERNS = {
     "integer": re.compile(r"^-?\d+$"),
     "decimal": re.compile(r"^-?\d+(\.\d+)?$"),
     "double": re.compile(r"^-?\d+(\.\d+)?([eE][-+]?\d+)?$"),
-    "boolean": re.compile(r"^(true|false)$"),
     "date": re.compile(r"^\d{4}-\d{2}-\d{2}$"),
     "dateTime": re.compile(r"^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}"),
     "string": None,  # 任意
 }
+
+
+def boolean_lexical(value):
+    """返回声明为 xsd:boolean 的输入对应的 Turtle 字面量。"""
+    if isinstance(value, bool):
+        return "true" if value else "false"
+    if value in ("true", "false"):
+        return value
+    raise ValueError("布尔值须为 true/false 或对应字符串")
 
 
 def load_json(path, code="E00"):
@@ -144,13 +152,21 @@ def check_instance(inst, sig):
                              prop.get("domain_union")):
                 err("E06", "属性 %s 的 domain=%s，个体 %s 的类 %s 不兼容"
                            % (key, prop.get("domain"), name, class_ids))
+            rng = prop.get("range") or "string"
+            if rng == "boolean":
+                try:
+                    val = boolean_lexical(val)
+                except ValueError:
+                    err("E08", "属性 %s 类型 %s 不符：%r" % (key, rng, val))
+                    continue
             enum = prop.get("oneOf_enum")
             if enum:
                 if str(val) not in enum:
                     err("E07", "属性 %s 是受控值属性，%r 不在枚举 %s 内"
                                % (key, val, enum))
                 continue
-            rng = prop.get("range") or "string"
+            if rng == "boolean":
+                continue
             pat = XSD_PATTERNS.get(rng)
             if rng in XSD_PATTERNS:
                 if pat is not None:
@@ -158,8 +174,6 @@ def check_instance(inst, sig):
                     numeric_rng = rng in ("integer", "decimal", "double")
                     if numeric_rng and isinstance(val, (int, float)) and not isinstance(val, bool):
                         pass  # 数值 range + 数值类型（非 bool）匹配，免词法
-                    elif rng == "boolean" and isinstance(val, bool):
-                        pass  # boolean range + bool 匹配
                     elif not pat.match(str(val)):
                         err("E08", "属性 %s 类型 %s 不符：%r" % (key, rng, val))
             else:

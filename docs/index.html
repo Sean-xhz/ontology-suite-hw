@@ -37,7 +37,8 @@ a:hover { text-decoration: underline; }
 /* Pipeline */
 .pipeline { padding: 48px 0; }
 .pipeline h2 { text-align: center; font-size: 1.4rem; margin-bottom: 32px; }
-.stages { display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 20px; }
+.stages { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 20px; }
+@media (max-width: 640px) { .stages { grid-template-columns: 1fr; } }
 .stage { background: var(--card-bg); border: 1px solid var(--border); border-radius: 12px; padding: 24px; }
 .stage .num { display: inline-block; width: 28px; height: 28px; line-height: 28px; text-align: center; background: var(--accent-light); color: var(--accent); border-radius: 50%; font-size: 0.85rem; font-weight: 700; margin-bottom: 12px; }
 .stage h3 { font-size: 1.05rem; margin-bottom: 8px; }
@@ -77,7 +78,7 @@ footer .links a { margin: 0 12px; }
 <div class="container">
   <section class="hero">
     <h1>本体能力套件</h1>
-    <p class="subtitle">自然语言业务知识 → W3C 合规本体 → 专家可视化审阅 → 模拟推演与实证验证</p>
+    <p class="subtitle">异构资料进料 → 业务本体建模 → 专家审阅 → 模拟推演与实证验证</p>
     <p class="en">Ontology Capability Suite — carrier-neutral, applicable to any industry domain</p>
     <div class="cta">
       <a class="btn btn-primary" href="demo.html">打开审阅 Demo</a>
@@ -86,22 +87,28 @@ footer .links a { margin: 0 12px; }
   </section>
 
   <section class="pipeline">
-    <h2>三件套管线</h2>
+    <h2>四个 Skill 的工作流程</h2>
     <div class="stages">
       <div class="stage">
         <span class="num">1</span>
+        <h3>ontology-ingest</h3>
+        <p>将 PDF、图片和 Office 文档整理为原料包。专家核对转录正文、图表和来源后，交给建模阶段。</p>
+        <span class="tag">I0–I3 · IG1 人工核对</span>
+      </div>
+      <div class="stage">
+        <span class="num">2</span>
         <h3>ontology-model</h3>
         <p>「7+1」29 句话描述集 → W3C Turtle 本体（RDF/OWL/SKOS/SWRL）。双模型异构质检 + 三级机械校验 + 黄金用例业务验收。</p>
         <span class="tag">S0-S6 · G1-G3 人工闸门</span>
       </div>
       <div class="stage">
-        <span class="num">2</span>
+        <span class="num">3</span>
         <h3>ontology-review</h3>
         <p>建模产物 → 单文件 HTML 审阅页（类图 + 规则双通道 + 批注 UI）。业务专家零工程背景即可审阅，意见机械回流建模。</p>
         <span class="tag">浏览器直开 · 零依赖</span>
       </div>
       <div class="stage">
-        <span class="num">3</span>
+        <span class="num">4</span>
         <h3>ontology-simulate</h3>
         <p>专家复核本体 → what-if 物化推演（画像→实例→Pellet 推理→业务解读）。三臂 A/B 实验量化形式化增量。</p>
         <span class="tag">零臆造闸门 · 零回写沙箱</span>
@@ -116,7 +123,7 @@ footer .links a { margin: 0 12px; }
       <div class="feat"><strong>双模型异构质检</strong><span>生成与审计必须由不同模型承担，禁止同模型自审。平台无关纪律。</span></div>
       <div class="feat"><strong>人工闸门停等</strong><span>业务语义由人确认（G1-G3 / SG1-SG2 / AG1-AG2），LLM 不代答代签。</span></div>
       <div class="feat"><strong>开放世界诚实</strong><span>未推出 ≠ 否定。信息不足时输出「未判定」，不伪装为通过或拒绝。</span></div>
-      <div class="feat"><strong>机械可验证</strong><span>T0-T12 统一验收电池，双跑字节确定性，零回写 hash 断言。</span></div>
+      <div class="feat"><strong>机械可验证</strong><span>T0-T29 覆盖套件回归，包括比对随包示例与当前 CLI 重建的审阅页。</span></div>
       <div class="feat"><strong>自包含方法论</strong><span>28 条建模判据焙入 methodology-core，脱离知识库可独立执行。</span></div>
     </div>
   </section>
@@ -127,12 +134,13 @@ footer .links a { margin: 0 12px; }
 bash scripts/bootstrap.sh --run-tests
 
 # 2. 或单独跑验收电池（虚构示例载体为 fixture）
-python3 scripts/run_suite_tests.py              # T0-T12, exit 0 = 全过
-python3 scripts/run_suite_tests.py --skip-java  # 无 Java 环境（T8 登记 SKIP）
+python3 scripts/run_suite_tests.py              # T0-T29，汇总通过、失败和跳过项
+python3 scripts/run_suite_tests.py --skip-java  # 无 Java 时运行降级回归
 
 # 3. 统一 CLI 入口（机械 backbone 门面，LLM 编排外接）
-python3 scripts/ontology_cli.py --help          # 能力地图：model / review / simulate / suite
+python3 scripts/ontology_cli.py --help          # ingest / model / review / simulate / suite
 python3 scripts/ontology_cli.py suite doctor    # 只读环境自检
+python3 scripts/ontology_cli.py ingest parse doc.pdf sheet.xlsx --output-dir ./pack
 python3 scripts/ontology_cli.py model validate examples/票据贴现/建模run/ontology.ttl
 python3 scripts/ontology_cli.py model patch ontology.ttl patch.json --golden cases.json  # R2 增量 patch
 python3 scripts/ontology_cli.py model shapes ontology.ttl --output-shapes shapes.ttl     # R4 TTL→SHACL 派生
@@ -140,8 +148,8 @@ python3 scripts/ontology_cli.py model shacl data.ttl shapes.ttl --strict        
 
 # 4. 浏览器打开示例审阅页（离线、零依赖）
 open examples/票据贴现/建模run/审阅页.html</code></pre>
-    <p class="note">Claude Code 中触发：<code>/ontology-model</code> · <code>/ontology-review</code> · <code>/ontology-simulate</code><br>
-    独立部署：三 skill 保持同级（跨 skill 相对 import），<code>ONTOLOGY_RUNS_ROOT</code> 指向 run 目录。<br>
+    <p class="note">Claude Code 中触发：<code>/ontology-ingest</code> · <code>/ontology-model</code> · <code>/ontology-review</code> · <code>/ontology-simulate</code><br>
+    独立部署时，将四个 Skill 放在同一级目录，并将 <code>ONTOLOGY_RUNS_ROOT</code> 指向 run 目录。<br>
     统一 CLI 为薄分发门面——参数原样转发底层脚本、退出码透传、脚本行为零改变（仍可独立运行）。</p>
   </section>
 

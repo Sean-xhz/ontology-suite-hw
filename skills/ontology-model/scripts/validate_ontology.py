@@ -21,6 +21,10 @@ validate_ontology.py —— 本体 TTL 机械校验（L1 语法 + L2 结构矛�
     L2-SWRL-FORM     SWRL 编译形态启发式（Pellet 2.3.1 限制⑪⑫，2026-11-02 实证）：
                      head 多原子（部分物化，结论静默丢失）+ body 同构（alpha 规范化
                      比对，判重丢弃其一）——均 warning 级，双通道标准形态见 prompt-generator.md
+    L2-PERMISSION    ODRL 权限策略结构（D3b）：同角色同动作 Permission∧Prohibition 冲突=error；
+                     规则缺 action/assignee、Policy 无规则=warning（无 ODRL 素材零 finding）
+    L2-PROCESS       BPMN 流程结构（D3a）：SequenceFlow sourceRef/targetRef 悬挂=error；
+                     Activity/Task IOPE 四要素缺项=warning（无 BPMN 素材零 finding）
 
 退出码: 2=解析失败 / 1=存在 error 级 finding / 0=零 error
 依赖: 仅 rdflib + 标准库（本机无 Java，禁止引入 reasoner/owlready2）
@@ -40,11 +44,17 @@ from _common import local_name
 
 SWRL = Namespace("http://www.w3.org/2003/11/swrl#")
 XSD = Namespace("http://www.w3.org/2001/XMLSchema#")
+# D3a/b 流程/权限语义形式化（标准 BPMN+ODRL）：
+# ODRL=W3C 标准词汇直接 IRI；BPMN=本地最小核心词汇（OMG BPMN 2.0 命名空间对齐，
+# TTL 内自包含声明，md 对齐表登记 sBPMN/BBO 映射，FIBO 先例，零 imports 零许可风险）。
+ODRL = Namespace("http://www.w3.org/ns/odrl/2/")
+BPMN = Namespace("http://www.omg.org/spec/BPMN/20100524/MODEL#")
 
 # 词汇表命名空间（这些命名空间下的 IRI 不视为「本体内声明的类/属性/个体」）
 VOCAB_NS = {str(OWL), str(RDF), str(RDFS), str(SWRL),
             "http://www.w3.org/2003/11/swrlb#",
-            "http://www.w3.org/2004/02/skos/core#"}
+            "http://www.w3.org/2004/02/skos/core#",
+            str(ODRL), str(BPMN)}
 
 # 属性特征类型 → 标注名
 PROP_CHAR_TYPES = [
@@ -76,6 +86,8 @@ CANONICAL_PREFIXES = {
     "skos": "http://www.w3.org/2004/02/skos/core#",
     "swrl": "http://www.w3.org/2003/11/swrl#",
     "swrlb": "http://www.w3.org/2003/11/swrlb#",
+    "odrl": "http://www.w3.org/ns/odrl/2/",
+    "bpmn": "http://www.omg.org/spec/BPMN/20100524/MODEL#",
 }
 
 
@@ -414,6 +426,21 @@ class Validator(object):
                     continue
                 # 原子中引用的谓词/类是否在本体声明
                 for atom in items:
+                    args = [a for predicate in (SWRL.argument1, SWRL.argument2)
+                            for a in g.objects(atom, predicate)]
+                    for group in g.objects(atom, SWRL.arguments):
+                        try:
+                            args.extend(Collection(g, group))
+                        except ValueError as exc:
+                            self.add("L2-SWRL-ARGUMENT", "error",
+                                     "SWRL 参数列表无效：%s" % exc, rule_loc)
+                    for arg in args:
+                        if isinstance(arg, BNode):
+                            self.add("L2-SWRL-ARGUMENT", "error",
+                                     "SWRL 参数须直接引用具名变量或具名常量，发现匿名包装", rule_loc)
+                        elif isinstance(arg, URIRef) and arg not in declared_terms:
+                            self.add("L2-SWRL-ARGUMENT", "error",
+                                     "SWRL 参数 %s 缺具名变量或常量声明" % local_name(arg), rule_loc)
                     for apred in (SWRL.classPredicate, SWRL.propertyPredicate):
                         ref = g.value(atom, apred)
                         if isinstance(ref, URIRef) and ref not in declared_terms \
@@ -651,6 +678,82 @@ class Validator(object):
                          "HermiT 不执行，限制⑬）" % (rule_tag, "/".join(sorted(builtins))),
                          imp if isinstance(imp, URIRef) else None)
 
+    # ---------- L2 权限（D3b ODRL）----------
+
+    def check_l2_permission(self):
+        """ODRL 权限策略结构校验（方法论 §8.1/§8.3 三档行为边界）。
+        无 ODRL 素材零 finding（票据 fixture 零误杀）。"""
+        g = self.graph
+        rule_types = (ODRL.Permission, ODRL.Prohibition, ODRL.Duty)
+        perm_pairs, prohib_pairs = set(), set()
+        has_any = False
+        for rt in rule_types:
+            for r in g.subjects(RDF.type, rt):
+                has_any = True
+                action = g.value(r, ODRL.action)
+                assignee = g.value(r, ODRL.assignee)
+                if action is None:
+                    self.add("L2-PERMISSION", "warning",
+                             "ODRL 规则 %s 缺 odrl:action（动作必填）" % local_name(r), r)
+                if assignee is None:
+                    self.add("L2-PERMISSION", "warning",
+                             "ODRL 规则 %s 缺 odrl:assignee（角色必填）" % local_name(r), r)
+                if action is not None and assignee is not None:
+                    key = (str(assignee), str(action))
+                    if rt == ODRL.Permission:
+                        perm_pairs.add(key)
+                    elif rt == ODRL.Prohibition:
+                        prohib_pairs.add(key)
+        # 同 assignee+action 同现 Permission∧Prohibition = 矛盾（仿 L2-DISJOINT）
+        for a, act in sorted(perm_pairs & prohib_pairs):
+            self.add("L2-PERMISSION", "error",
+                     "权限冲突：角色 %s 对动作 %s 同时声明自主（Permission）与禁止（Prohibition）"
+                     % (local_name(URIRef(a)), local_name(URIRef(act))), URIRef(a))
+        # Policy 无规则
+        for p in g.subjects(RDF.type, ODRL.Policy):
+            has_any = True
+            has_rule = any(True for pred in (ODRL.permission, ODRL.prohibition, ODRL.duty)
+                           for _ in g.objects(p, pred))
+            if not has_rule:
+                self.add("L2-PERMISSION", "warning",
+                         "ODRL Policy %s 无 permission/prohibition/duty 规则" % local_name(p), p)
+        _ = has_any
+
+    # ---------- L2 流程（D3a BPMN）----------
+
+    def check_l2_process(self):
+        """BPMN 流程结构校验（方法论 IOPE 四要素 :48 + 时序 sequenceFlow）。
+        无 BPMN 素材零 finding（票据 fixture 零误杀）。"""
+        g = self.graph
+        flow_types = (BPMN.Activity, BPMN.Task, BPMN.UserTask, BPMN.Event,
+                      BPMN.StartEvent, BPMN.EndEvent, BPMN.Gateway,
+                      BPMN.ExclusiveGateway, BPMN.ParallelGateway)
+        flow_nodes = set()
+        for ft in flow_types:
+            for n in g.subjects(RDF.type, ft):
+                flow_nodes.add(n)
+        # SequenceFlow sourceRef/targetRef 悬挂
+        for sf in g.subjects(RDF.type, BPMN.SequenceFlow):
+            for pred, label in ((BPMN.sourceRef, "sourceRef"), (BPMN.targetRef, "targetRef")):
+                ref = g.value(sf, pred)
+                if ref is None:
+                    self.add("L2-PROCESS", "warning",
+                             "SequenceFlow %s 缺 %s" % (local_name(sf), label), sf)
+                elif isinstance(ref, URIRef) and ref not in flow_nodes:
+                    self.add("L2-PROCESS", "error",
+                             "SequenceFlow %s 的 %s 指向未声明流程节点 %s（悬挂引用）"
+                             % (local_name(sf), label, local_name(ref)), sf)
+        # Activity/Task IOPE 四要素完备性（前提+效果是时序动态核心）
+        iope = ((BPMN.hasInput, "输入"), (BPMN.hasOutput, "输出"),
+                (BPMN.hasPrecondition, "前提"), (BPMN.hasEffect, "效果"))
+        for at in (BPMN.Activity, BPMN.Task, BPMN.UserTask):
+            for a in g.subjects(RDF.type, at):
+                missing = [label for pred, label in iope if g.value(a, pred) is None]
+                if missing:
+                    self.add("L2-PROCESS", "warning",
+                             "流程活动 %s IOPE 缺项：%s（前提+效果为时序动态核心，须补全）"
+                             % (local_name(a), "/".join(missing)), a)
+
     def run(self):
         self.check_l1_parse()
         if self.parse_ok:
@@ -665,6 +768,8 @@ class Validator(object):
             self.check_l2_swrl_form()
             self.check_l2_swrl_lint()
             self.check_l2_swrl_builtin()
+            self.check_l2_permission()
+            self.check_l2_process()
         errors = sum(1 for f in self.findings if f["severity"] == "error")
         self.exit_code = 0 if (self.parse_ok and errors == 0) else (2 if not self.parse_ok else 1)
         return self.to_json_obj()

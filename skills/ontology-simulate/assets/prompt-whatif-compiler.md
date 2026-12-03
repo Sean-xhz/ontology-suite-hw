@@ -1,6 +1,6 @@
 # what-if 实例编译纪律（compiler prompt）
 
-> ontology-whatif-compiler agent 的执行纪律。输入：客户画像+业务诉求（自然语言，受控真实案例或虚构案例，轨道由 T0 登记）+ signature.json。输出：实例 JSON（唯一合法形态，check_instance.py 机械校验把关）。
+> ontology-whatif-compiler agent 的执行纪律。输入：客户画像+业务诉求（自然语言，受控真实案例或虚构案例，轨道由 T0 登记，历史签名的画像说明以当前 T0 口径为准）+ signature.json。输出：实例 JSON（唯一合法形态，check_instance.py 机械校验把关）。
 
 ## 一、任务
 

@@ -186,11 +186,6 @@ def run_one(case, base_nt, java, base_prefixes="", do_strip=True, engine="pellet
     # 限制⑭：用例小图独立 parse（个体全具名，无 bnode）→ NT 拼接基底 canonical
     # 缓存文本——旧路径（combined turtle parse→XML serialize）已实证为漂移注入点
     cg = rdflib.Graph()
-    cg.parse(data=base_prefixes + "\n# ==== 用例 %s 个体（虚构） ====\n" % case["id"]
-             + case["ttl"], format="turtle")
-    if do_strip:
-        strip_named_datatypes(cg)  # 用例侧通常 noop（具名 datatype 声明在基底，已剥）
-    case_nt = cg.serialize(format="nt")
     fd, tmp = tempfile.mkstemp(suffix=".nt")
     os.close(fd)
     result = {"id": case["id"], "kind": case.get("kind"), "desc": case["desc"],
@@ -201,11 +196,16 @@ def run_one(case, base_nt, java, base_prefixes="", do_strip=True, engine="pellet
     if engine != "pellet":
         result["notes"].append("推理引擎=%s（对照档：HermiT 不执行 SWRL，规则系断言 FAIL 属引擎能力边界）" % engine)
     try:
+        cg.parse(data=base_prefixes + "\n" + case["ttl"], format="turtle")
+        default_ns = dict(cg.namespaces()).get("")
+        if do_strip:
+            strip_named_datatypes(cg)
         with open(tmp, "w", encoding="utf-8") as fh:
             fh.write(base_nt)
-            fh.write(case_nt)
+            fh.write(cg.serialize(format="nt"))
         world = owlready2.World()
         onto = world.get_ontology(tmp).load()
+        namespace = world.get_namespace(str(default_ns)) if default_ns else onto
         inconsistent = False
         inc_classes = []
         try:
@@ -248,14 +248,17 @@ def run_one(case, base_nt, java, base_prefixes="", do_strip=True, engine="pellet
                     ok, detail = False, "本体已不一致，类型/属性断言不可判"
                 else:
                     ind_name, rest = exp[1], exp[2:]
-                    ind = getattr(onto, ind_name, None)
+                    ind = namespace[ind_name]
                     if ind is None:
                         ok, detail = False, "个体 %s 未找到" % ind_name
                     elif kind in ("in_class", "not_in_class"):
-                        has = any(getattr(c, "name", None) == rest[0]
-                                  for c in ind.is_a)
-                        ok = has if kind == "in_class" else not has
-                        detail = "%s.is_a 含 %s = %s" % (ind_name, rest[0], has)
+                        target = namespace[rest[0]]
+                        if isinstance(target, owlready2.ThingClass):
+                            has = target in ind.INDIRECT_is_a
+                            ok = has if kind == "in_class" else not has
+                            detail = "%s 的推理类型闭包含 %s = %s" % (ind_name, target.iri, has)
+                        else:
+                            ok, detail = False, "目标类 %s 未找到" % rest[0]
                     elif kind in ("prop_value", "no_prop_value"):
                         prop, obj_name = rest
                         vals = getattr(ind, prop, [])
@@ -344,7 +347,10 @@ def precheck_cases(ontology_path, data):
            "http://www.w3.org/2001/XMLSchema#",
            "http://www.w3.org/2003/11/swrl#",
            "http://www.w3.org/2003/11/swrlb#",
-           "http://www.w3.org/2004/02/skos/core#")
+           "http://www.w3.org/2004/02/skos/core#",
+           # D3a/b 流程/权限标准词汇（ODRL W3C / BPMN 本地最小核心，与 validate VOCAB_NS 同根）
+           "http://www.w3.org/ns/odrl/2/",
+           "http://www.omg.org/spec/BPMN/20100524/MODEL#")
     out = []
     for c in data["cases"]:
         if c.get("exempt"):

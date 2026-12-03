@@ -21,9 +21,8 @@ R-b 逆路径：带 owl:inverseOf 的属性，path=sh:alternativePath(p, inverse
 R-c 子类闭包：sh:class 值约束改具名子类闭包 sh:or——个体仅类型化子类时不误报
     （与 check_instance E06 ancestors 对齐，SHACL 不得比它更严）。hasKey SPARQL 的
     ?other 类型匹配同用闭包 UNION（子类类型化个体不漏检）。
-R-d 数值 datatype 容忍：decimal/double/float range 不发 sh:datatype（compile 把 JSON
-    int 编码 xsd:integer，严格 sh:datatype decimal 误报），只发 facet+nodeKind Literal。
-    实证 minExclusive decimal 对 integer 字面量数值比较成立（跨 datatype 提升）。
+R-d 数值 range 以 sh:or 限定兼容数值 datatype，并保留原有 facet。
+    decimal 接受整数，float/double 也接受编译器输出的 decimal。
 
 纪律（不可绕过）
 ----------------
@@ -78,8 +77,17 @@ FACET_MAP = {
     XSD.minLength: SH.minLength,
     XSD.maxLength: SH.maxLength,
 }
-# R-d：数值容忍集——这些 base datatype 不发 sh:datatype（compile int→xsd:integer 误报）
-NUMERIC_TOLERANT = {XSD.decimal, XSD.double, XSD.float}
+# R-d：整数子类型属于 decimal 值域。float/double 接受编译器的整数与 decimal 编码。
+INTEGER_DATATYPES = tuple(XSD[name] for name in (
+    "integer", "long", "int", "short", "byte", "nonNegativeInteger", "positiveInteger",
+    "nonPositiveInteger", "negativeInteger", "unsignedLong", "unsignedInt",
+    "unsignedShort", "unsignedByte",
+))
+NUMERIC_DATATYPES = {
+    XSD.decimal: (XSD.decimal,) + INTEGER_DATATYPES,
+    XSD.float: (XSD.float, XSD.decimal) + INTEGER_DATATYPES,
+    XSD.double: (XSD.double, XSD.float, XSD.decimal) + INTEGER_DATATYPES,
+}
 # 源句 provenance 提取（rdfs:comment "源 1.3a/2.4" / "源：4.1-R1"）
 SOURCE_RE = re.compile(r"源\s*[:：]?\s*([0-9][0-9A-Za-z./\-]*)")
 # IRI 注入守卫（sh:sparql 嵌入前拒空白/引号/尖括号；数据值永不进查询文本）
@@ -369,6 +377,20 @@ class Deriver(object):
                 self.mapped.append({"shape": str(ps), "source_construct": str(prop),
                     "kind": "data_property", "provenance": self.provenance(prop)})
 
+    def _add_datatype(self, ps, datatype):
+        numeric = NUMERIC_DATATYPES.get(datatype)
+        if numeric is None:
+            self.sg.add((ps, SH.datatype, datatype))
+            return
+        alternatives = []
+        for accepted in numeric:
+            shape = BNode()
+            self.sg.add((shape, SH.datatype, accepted))
+            alternatives.append(shape)
+        group = BNode()
+        Collection(self.sg, group, alternatives)
+        self.sg.add((ps, SH["or"], group))
+
     def _add_data_range(self, ps, prop, rng):
         self.sg.add((ps, SH.nodeKind, SH.Literal))
         if rng is None:
@@ -378,18 +400,13 @@ class Deriver(object):
                 base, facets = self.facets[rng]
                 for sh_pred, val in facets:
                     self.sg.add((ps, sh_pred, val))
-                if base == XSD.string:
-                    self.sg.add((ps, SH.datatype, XSD.string))
-                elif base not in NUMERIC_TOLERANT:
-                    self.sg.add((ps, SH.datatype, base))
-                # base ∈ 数值容忍集 → 不发 sh:datatype（R-d）
+                self._add_datatype(ps, base)
                 if rng not in self._facet_consumed:
                     self._facet_consumed.add(rng)
                     self.mapped.append({"shape": str(ps), "source_construct": str(rng),
                         "kind": "facet-datatype", "provenance": self.provenance(rng)})
             elif str(rng).startswith(str(XSD)):
-                if rng not in NUMERIC_TOLERANT:
-                    self.sg.add((ps, SH.datatype, rng))
+                self._add_datatype(ps, rng)
             else:
                 self.unmapped.append({"construct": str(prop), "kind": "unknown-datatype-range",
                     "reason": "range %s 非 xsd 基型/具名 facet datatype" % local_name(rng)})
@@ -511,14 +528,10 @@ class Deriver(object):
                 base, facets = self.facets[target]
                 for p, v in facets:
                     self.sg.add((ps, p, v))
-                if base == XSD.string:
-                    self.sg.add((ps, SH.datatype, XSD.string))
-                elif base not in NUMERIC_TOLERANT:
-                    self.sg.add((ps, SH.datatype, base))
+                self._add_datatype(ps, base)
             elif str(target).startswith(str(XSD)):
                 self.sg.add((ps, SH.nodeKind, SH.Literal))
-                if target not in NUMERIC_TOLERANT:
-                    self.sg.add((ps, SH.datatype, target))
+                self._add_datatype(ps, target)
             else:
                 self.add_class_constraint(ps, target)
                 self.sg.add((ps, SH.nodeKind, SH.IRI))
@@ -580,6 +593,47 @@ class Deriver(object):
         type_patterns = " UNION ".join("{ ?other a <%s> }" % str(d) for d in desc)
         return ("SELECT $this ?key WHERE { $this <%s> ?key . ?other <%s> ?key . "
                 "%s . FILTER (?other != $this) }" % (str(key), str(key), type_patterns))
+
+    # ---------- D3b ODRL 权限策略（封闭世界缺项校验）----------
+
+    def derive_odrl_policies(self):
+        """ODRL 权限策略实例完整性（封闭世界「缺项」检查，OWL 开放世界验不了「缺」，
+        与限制⑩ facet 转 SHACL 同构分工）。Policy 必有规则；三档规则必有 action+assignee。
+        权限/禁止重叠矛盾由 validate_ontology L2-PERMISSION 承接（TBox 级），此处不重复。
+        无 ODRL 素材零派生（票据 fixture 零误杀）。"""
+        ODRL = Namespace("http://www.w3.org/ns/odrl/2/")
+        odrl_types = (ODRL.Policy, ODRL.Permission, ODRL.Prohibition, ODRL.Duty)
+        if not any(True for t in odrl_types for _ in self.g.subjects(RDF.type, t)):
+            return
+        # Policy 必有规则（permission|prohibition|duty 至少 1）
+        pol_ns = self.node_shape(ODRL.Policy)
+        ps = BNode()
+        self.sg.add((pol_ns, SH.property, ps))
+        self.sg.add((ps, RDF.type, SH.PropertyShape))
+        ap, lst = BNode(), BNode()
+        Collection(self.sg, lst, [ODRL.permission, ODRL.prohibition, ODRL.duty])
+        self.sg.add((ap, SH.alternativePath, lst))
+        self.sg.add((ps, SH.path, ap))
+        self.sg.add((ps, SH.minCount, Literal(1)))
+        self.sg.add((ps, SH.message,
+                     Literal("ODRL Policy 须至少一条 permission/prohibition/duty 规则")))
+        self.mapped.append({"shape": str(pol_ns), "source_construct": str(ODRL.Policy),
+                            "kind": "odrl-policy-rule", "provenance": "ODRL W3C 标准词汇"})
+        # 三档规则必有 action + assignee
+        for rt, label in ((ODRL.Permission, "自主"), (ODRL.Prohibition, "禁止"), (ODRL.Duty, "确认")):
+            if not any(True for _ in self.g.subjects(RDF.type, rt)):
+                continue
+            ns = self.node_shape(rt)
+            for prop, pname in ((ODRL.action, "action"), (ODRL.assignee, "assignee")):
+                ps2 = BNode()
+                self.sg.add((ns, SH.property, ps2))
+                self.sg.add((ps2, RDF.type, SH.PropertyShape))
+                self.sg.add((ps2, SH.path, prop))
+                self.sg.add((ps2, SH.minCount, Literal(1)))
+                self.sg.add((ps2, SH.message,
+                             Literal("ODRL %s 规则须有 odrl:%s" % (label, pname))))
+            self.mapped.append({"shape": str(ns), "source_construct": str(rt),
+                                "kind": "odrl-rule-completeness", "provenance": "ODRL W3C 标准词汇"})
 
     # ---------- 不承接登记 ----------
 
@@ -662,8 +716,8 @@ class Deriver(object):
                 "（独立 list 节点+谓词包裹，path 节点本身不可为 rdf:list）",
                 "R-c 子类闭包：sh:class 值约束改具名子类闭包 sh:or（对齐 check_instance E06"
                 " ancestors）；hasKey SPARQL ?other 类型匹配同用闭包 UNION",
-                "R-d 数值 datatype 容忍：decimal/double/float range 不发 sh:datatype"
-                "（compile int→xsd:integer），只发 facet+nodeKind Literal",
+                "R-d 数值 datatype 兼容：仅接受相容 XSD 数值类型"
+                "（compile int→xsd:integer），保留原有 facet 和 nodeKind Literal",
             ],
         }
 
@@ -694,6 +748,7 @@ def main():
     d.derive_object_properties()
     d.derive_restrictions()
     d.derive_haskey()
+    d.derive_odrl_policies()
     d.register_unmapped_constructs()
     d.check_iri_collision()
 

@@ -34,6 +34,8 @@ python3 <skill根>/scripts/simulate_reason.py --instance <instance.json> --ttl <
 
 **时间预期**：小规模（5 规则归因）~1 分钟；大规模（44 规则自动降级 attribution=none）单次物化 ~15s；canonical 缓存大规模本体 ~60s 一次性摊销。
 
+审阅页导出的快测请求可用 `ontology_cli.py simulate quick-test --request qt-request.json --ttl ontology.ttl` 执行。推理执行错误在报告中显示无结论。
+
 ## 三、A/B 三臂实验（第二协议）
 
 | 臂 | 注入材料 |

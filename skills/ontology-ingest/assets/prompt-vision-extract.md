@@ -34,6 +34,7 @@
   "semantic_hint": ["定义|关联|判断|流程|权限|术语|例外|清单参数|数值参数"],
   "uncertain": [{"region": "图中位置", "issue": "模糊|遮挡|歧义|OCR误读", "candidate_readings": ["读法1", "读法2"]}],
   "not_transcribed": [{"region": "图中位置", "reason": "装饰图|二维码|水印个人标识|纯背景"}],
+  "empty_reason": "blank|decoration|null",
   "personal_info_present": false,
   "personal_info_regions": [{"region": "图中/节内位置", "kind": "人名|证件号|联系方式|机构名歧义", "reading": "照录原文"}],
   "confidence_note": "整体转录置信度一句话说明"
@@ -60,6 +61,8 @@
 11. **图样保真非文字化**（s1-handoff-contract §二）：流程图/页面交互图/架构图/统计图表（unit_type=flow-diagram/ui-interaction/architecture-diagram/chart）→清洁 md **嵌原图** `![[attachments/原图.png]]`（内嵌图原件优先，否则整页渲染图）+ **「图内文字照录」节**（节点文字/箭头条件/标注/泳道标题/轴标签/图例，带轻量区域归属）。**绝不拍平成「有序步骤列表」叙事**——拓扑（分支/并行/泳道/时序）是 BPMN2.0/OWL-S 流程语义的直接载体，文字化会扁平化丢失，**拓扑解读留 S1 Read 原图提炼**（那是「义」，S1 领地；你只保「形」+ 照录图内文字）。图内文字仍照录（保真 + RAG 可检索），但文字间拓扑关系不解读。
 12. **内容图 vs 装饰图区分**：纯装饰图/logo/二维码/纯背景/状态栏图标→进 not_transcribed（reason 标明），不混入正文。**内容图**（流程图/交互截图/架构图/图表/区域表图）→按纪律 11 图样保真或文字转录，**不得误判为装饰剔除**（拿不准→保图保守，见纪律 15）。
 13. **substrate 结构重建**：有 substrate 时以 substrate 精确文本为底，按渲染图视觉布局重组（XLSX 网格→语义分组 headed 表〔按业务语义分组〕；DOCX 复核层级；PPTX bbox→分组小节）。多行单元格以 `<br>` 保全，不碎片化。
+空转录须给出 empty_reason。核对整页无内容时填 blank，整页为装饰时填 decoration 并登记 not_transcribed。无法辨读的位置填 uncertain。
+
 14. **完整性自检**：转录后对照 inventory（主会话传入的文本层 ground truth）自查——inventory 每项是否都在 transcription 中？缺失即补转录或登记 uncertain（主会话 I3 会机械交叉校验，漏字会被 inventory-miss gap 拦）。
 15. **形态分类 fail-safe（unit_type）**：每单元输出 `unit_type`（形态维，与 semantic_hint 内容特征**正交**）——text-prose / table / flow-diagram / ui-interaction / architecture-diagram / chart / decoration / mixed / other（词表见 tpl §四 / s1-handoff-contract §一）。**分类只驱动清洁 md 呈现（嵌图 vs 纯文本），不驱动图是否存在**——机械层已无条件保图（attachments + manifest 指针），你误判形态天塌不下来：流程图误判文字类→原图仍在 attachments，S1 拿原图重解读拓扑；内容图误判装饰→原图仍在，IG1 人核对照源件兜底。**拿不准→保图保守**（other/mixed 嵌原图 + 照录可读文字 + flag uncertain），永不静默丢。**唯一真正剔除的是高置信装饰**（logo/纯背景/状态栏图标，not_transcribed 登记 reason 可审计）。你是看整页图做布局重建时**顺手分类**（转录副产品），非额外脆弱机械分类器。
 16. **溯源桥接 md_heading**：每单元输出 `md_heading`＝本单元清洁 md 的**实际语义标题**（如「概述」「参数表」）。manifest 机械 `heading` 对 PDF 是页号（「第 N 页」）、非语义——md_heading 桥接 section_id↔清洁 md 节，主会话 I2 组装时记录、I3 断言节序↔manifest 一一对应。无显式标题的单元→取首行语义概括或登记 null（主会话兜底），不臆造标题。

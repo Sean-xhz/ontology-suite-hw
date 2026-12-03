@@ -1,7 +1,7 @@
 ---
 name: ontology-model
 metadata:
-  version: 1.14.4
+  version: 1.16.2
 description: 业务场景自动化本体建模管线——把业务资料/访谈/术语集编译为符合 W3C 规范的结构化本体（RDF/OWL/SKOS/SWRL，Turtle 输出），含双模型生成-审计-仲裁质检与黄金用例验收。当用户要求为业务场景（金融、保险、供应链、制造等行业域）构建领域本体/知识图谱 schema、把自然语言业务资料转成 RDF/OWL/SWRL 结构化模型、审计或质检既有本体 TTL 文件、做本体黄金用例验收、或提到「本体建模」「ontology」「TTL 生成」「本体审计」「29句话」「7+1 语义」时使用本 skill。即使用户只说「帮我把这份业务资料建模」而未点名本体，只要产物指向结构化语义模型，也应触发。
 ---
 
@@ -13,7 +13,7 @@ description: 业务场景自动化本体建模管线——把业务资料/访谈
 
 **路径约定**：文中 `scripts/…`、`references/…`、`assets/…` 均相对本 skill 根目录，执行时按部署位置解析（Claude Code 环境=`.claude/skills/ontology-model/`；独立套件=`skills/ontology-model/`）。run 产物永不写入 skill 目录。
 
-- **MVP scope**：RDF/OWL/SKOS/SWRL 四标准；SPARQL **Read 取知已形式化激活**（D3c，`scripts/derive_sparql.py` 从 TBox 派生查询模板库）；BPMN2.0/ODRL/SPARQL C/U/D 服务类语义仍为「扩展位」，降级为 md 结构化描述
+- **MVP scope**：RDF/OWL/SKOS/SWRL 四标准；SPARQL **Read 取知已形式化激活**（D3c，`scripts/derive_sparql.py` 从 TBox 派生查询模板库）；**BPMN 流程（D3a，本地核心词汇）/ODRL 权限（D3b，W3C 标准词汇）已形式化激活**；SPARQL C/U/D 仍为扩展位（md）
 - **语义覆盖矩阵**（7 类语义×承接形态三态，防「全覆盖」误读）：
 
 | 描述集类别 | 承接形态 | 构件/落位 |
@@ -22,11 +22,11 @@ description: 业务场景自动化本体建模管线——把业务资料/访谈
 | 2 分层约束类 | **编译进 TTL** | subClassOf / equivalentClass / AllDisjointClasses / Restriction / cardinality |
 | 3 术语类 | **编译进 TTL** | skos:Concept（prefLabel/altLabel/definition/broader） |
 | 4 控制规则类 | **编译进 TTL** | swrl:Imp + 结论类 disjoint；违反处置动作（4.3）登记于 md 处置档 |
-| 5 流程活动类 | **md 扩展位登记** | BPMN2.0+OWL-S（IOPE）扩展位；四要素表进建模方案 |
-| 6 权限管控类 | **md 扩展位登记** | ODRL 扩展位；角色-动作三档表进建模方案 |
+| 5 流程活动类 | **编译进 TTL（D3a）** | 本地 BPMN 核心词汇 Process/Task/SequenceFlow + IOPE 四属性（hasInput/Output/Precondition/Effect）；md 对齐表登记 sBPMN/BBO 映射（FIBO 先例零 imports）；L2-PROCESS 校验 |
+| 6 权限管控类 | **编译进 TTL（D3b）** | ODRL Policy 三档 Permission/Duty/Prohibition + action/assignee；L2-PERMISSION 校验 + SHACL 缺项辅助 |
 | 7 CRUD 查询类 | **Read 形式化激活（D3c）+ C/U/D md 扩展位** | `derive_sparql.py` 产 7 类 SELECT 模板库（query-templates schema 1.0）；业务查询意图表由 S6 黄金用例消费；C/U/D（SPARQL UPDATE）留后续 R6 |
 
-  「+1 目标评估」=消费链路治理登记（md，G1 必填，反博物馆），不产本体构件；清单参数运算与数值评分=**不承接**（数据层/应用层职责，本体只登记结构位与受控词表）。**扩展位路线图**：SPARQL **Read 取知已 skill 级激活**（D3c，`derive_sparql.py`；真实业务 run 级消费仍须 G1 范围评审）；BPMN2.0/ODRL/SPARQL C/U/D 形式化为 MVP 后能力，无排期承诺；启用条件=消费场景提出形式化硬需求且经 G1 范围评审。
+  「+1 目标评估」=消费链路治理登记（md，G1 必填，反博物馆），不产本体构件；清单参数运算与数值评分=**不承接**（数据层/应用层职责，本体只登记结构位与受控词表）。**扩展位路线图**：SPARQL **Read 取知已 skill 级激活**（D3c）；**BPMN 流程（D3a）/ODRL 权限（D3b）已 skill 级激活**（真实业务 run 级消费仍须 G1 范围评审）；SPARQL C/U/D 形式化为 MVP 后能力，无排期承诺；启用条件=消费场景提出形式化硬需求且经 G1 范围评审。
 - **三层边界**：机械脚本管形式层（语法/结构/推理一致性）、双模型管语义层（贴合度/逻辑漏洞）、人工管争议层（G1/G2/G3 闸门）——推理机与双模型互补不替代
 - **不做**：向量化/RAG 接入、图数据库入库、生产部署（管线只交付 8 件套产物）
 

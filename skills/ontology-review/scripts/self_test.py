@@ -29,6 +29,15 @@
       patch_id 内容哈希双建字节等/sha256_full 64hex==文件/全 IRI/字面量 old==supply/
       G8 禁用值排除/target 白名单（无 rule/skos）；合成 G8 重名注入→禁用；legacy 降级产页 exit 0
       （结构断言不 import model 保 review 独立部署；引擎真对齐留套件 T13）
+  E15 认知状态视觉编码（IT-05）：construct_status 供给在位 + 值域受控（已确认/待裁量）+
+      待裁量构件真实性（反臆造）+ 模板编码 token（CONFIDENCE_STYLE/statusOf/unconfirmed）+
+      legacy 剥 construct_status 降级产页 exit 0
+  E16 规则快测联动（IT-08）：⑤区快测 affordance token（sec-quicktest/data-quicktest/qt-export/
+      qtReadResult/qtAttachEvidence）+ 意见 evidence 字段（rec.evidence/qt-evidence）+
+      导出 schema_version 1.1 + legacy 无 supply 降级产页 exit 0
+  E17 D4-乙 校验适配器（C 方案）：传输 token（renderPatchReport/D4_TRANSPORT/d4BuildRequest/
+      d4ValidateHttp/d4-transport-mode//r2/validate）+ 独立态默认 file（mode:"file"）+
+      文件路径甲 intact（d4-patch.json Blob 导出 + d4ReadReport 文件回读仍在）
 
 载体纪律：skill 资产不含业务数据——断言逻辑运行时读取 run 目录。
 fixture run 必须显式传入：--runs 目录 ... 或环境变量 ONTOLOGY_SELFTEST_RUNS
@@ -72,27 +81,26 @@ def d4_patch_id(base_sha256_full, operations):
 
 
 def check(cid, desc, ok, detail=""):
-    results.append((cid, desc, bool(ok), detail))
-    print("%s %s %s" % ("PASS" if ok else "FAIL", cid, desc))
+    results.append((cid, desc, ok, detail))
+    print("%s %s %s" % ("SKIP" if ok is None else "PASS" if ok else "FAIL", cid, desc))
     if detail:
         print("     %s" % detail)
 
 
 def run_one(run_dir):
-    tag = os.path.basename(run_dir.rstrip("/"))
-    ttl_path = os.path.join(run_dir, "ontology.ttl")
-    md_path = os.path.join(run_dir, "建模方案.md")
+    run, source_dir, ttl_path, md_path = RX.resolve_review_paths(run_dir)
+    tag = os.path.basename(run)
     if not os.path.exists(ttl_path):
         check("E0", "[%s] ontology.ttl 存在" % tag, False, ttl_path)
         return
     ttl = RX.parse_ttl(ttl_path)
     md = (RX.parse_scheme_md(md_path) if os.path.exists(md_path)
           else {"entities": {}, "relations": [], "axiom_families": {},
-                "rules": [], "parse_errors": []})
+                "rules": [], "construct_status": [], "parse_errors": []})
     term = RX.parse_term_dicts(sorted(
-        os.path.join(run_dir, f) for f in os.listdir(run_dir)
+        os.path.join(source_dir, f) for f in os.listdir(source_dir)
         if f.startswith("术语词典") and f.endswith(".md")))
-    merged = RX.merge(ttl, md, os.path.abspath(run_dir), term_defs=term)
+    merged = RX.merge(ttl, md, run, term_defs=term)
 
     # E1 counts 自洽
     c = merged["counts"]
@@ -230,9 +238,10 @@ def run_build_checks(merged, run_dir):
         blocks = re.findall(r"<script>(.*?)</script>", html, re.S)
         node = shutil.which("node")
         app_blocks = blocks[3:]
-        if not node or not app_blocks:
-            check("E9", "[%s] 模板 JS 语法（node 缺失或无 app 块，skip）" % tag,
-                  True, "skip 登记")
+        if not app_blocks:
+            check("E9", "[%s] 模板无 app 脚本块" % tag, False)
+        elif not node:
+            check("E9", "[%s] 模板 JS 语法" % tag, None, "未找到 Node.js")
         else:
             bad = []
             for i, blk in enumerate(app_blocks):
@@ -246,6 +255,71 @@ def run_build_checks(merged, run_dir):
                   "失败块 %s" % bad if bad
                   else "%d app 块全过（vendor %d 块跳过）" % (len(app_blocks), len(blocks) - len(app_blocks)))
 
+        # E15 认知状态视觉编码（IT-05）：construct_status 供给 + 构件真实性 + 模板 token + legacy 降级
+        cs = merged.get("construct_status", {})
+        ok_cs_key = "construct_status" in merged
+        ok_cs_val = all(v in ("已确认", "待裁量") for v in cs.values())
+        cids = ({c["ttl"]["id"] for c in merged["classes"]}
+                | {p["ttl"]["id"] for p in merged["object_properties"]}
+                | {p["ttl"]["id"] for p in merged["data_properties"]}
+                | {r["ttl"]["id"] for r in merged["rules"]}
+                | {c["id"] for c in merged["skos"]}
+                | {n["id"].split(":", 1)[1]
+                   for n in merged.get("axiom_graph", {}).get("nodes", [])
+                   if n["id"].startswith("dt:")})
+        ok_cs_valid = all(k in cids for k in cs)  # 待裁量构件须真实存在（反臆造）
+        need15 = ["CONFIDENCE_STYLE", "statusOf", "unconfirmed",
+                  "node[?unconfirmed]", "CONSTRUCT_STATUS"]
+        miss15 = [t for t in need15 if t not in html]
+        legacy = {k: v for k, v in merged.items() if k != "construct_status"}
+        rj2 = os.path.join(td, "legacy_cs.json")
+        with open(rj2, "w", encoding="utf-8") as fh:
+            json.dump(legacy, fh, ensure_ascii=False)
+        out2 = os.path.join(td, "legacy_cs.html")
+        p2 = subprocess.run([sys.executable, os.path.join(HERE, "build_review_page.py"),
+                             rj2, "--output", out2], capture_output=True, text=True)
+        ok_legacy15 = p2.returncode == 0 and os.path.exists(out2)
+        ok15 = ok_cs_key and ok_cs_val and ok_cs_valid and not miss15 and ok_legacy15
+        check("E15", "[%s] 认知状态视觉编码（IT-05）供给+真实性+token+legacy" % tag, ok15,
+              "键 %s / 值域 %s / 真实性 %s / 缺 token %s / legacy %s"
+              % (ok_cs_key, ok_cs_val, ok_cs_valid, miss15, ok_legacy15)
+              if not ok15
+              else "construct_status %d 构件 / 编码 token 全在 / legacy 降级 exit 0" % len(cs))
+
+        # E16 规则快测联动（IT-08）：affordance token + evidence 字段 + 导出 schema + legacy 降级
+        need16 = ["sec-quicktest", "data-quicktest", "qt-export", "qtReadResult",
+                  "qtAttachEvidence", "qt-evidence", "rec.evidence"]
+        miss16 = [t for t in need16 if t not in html]
+        ok_schema16 = 'schema_version: "1.1"' in html
+        legacy16 = {k: v for k, v in merged.items()
+                    if k not in ("iri_map", "axiom_graph", "construct_status")}
+        legacy16["schema_version"] = "1.0"
+        rj3 = os.path.join(td, "legacy_qt.json")
+        with open(rj3, "w", encoding="utf-8") as fh:
+            json.dump(legacy16, fh, ensure_ascii=False)
+        out3 = os.path.join(td, "legacy_qt.html")
+        p3 = subprocess.run([sys.executable, os.path.join(HERE, "build_review_page.py"),
+                             rj3, "--output", out3], capture_output=True, text=True)
+        ok_legacy16 = p3.returncode == 0 and os.path.exists(out3)
+        ok16 = not miss16 and ok_schema16 and ok_legacy16
+        check("E16", "[%s] 规则快测联动（IT-08）token+evidence+schema+legacy" % tag, ok16,
+              "缺 token %s / 导出 schema %s / legacy 产页 %s"
+              % (miss16, ok_schema16, ok_legacy16)
+              if not ok16
+              else "快测 affordance/evidence token 全在 / 导出 schema 1.1 / legacy 降级 exit 0")
+
+        # E17 D4-乙 校验适配器（C 方案）：传输 token + 独立态默认 file + 文件路径甲 intact
+        need17 = ["renderPatchReport", "D4_TRANSPORT", "d4BuildRequest", "d4ValidateHttp",
+                  "d4-transport-mode", "/r2/validate", 'mode:"file"']
+        miss17 = [t for t in need17 if t not in html]
+        ok_file17 = ('a.download="d4-patch.json"' in html
+                     and "function d4ReadReport(file)" in html)
+        ok17 = not miss17 and ok_file17
+        check("E17", "[%s] D4-乙 校验适配器（C）token+默认file+路径甲intact" % tag, ok17,
+              "缺 token %s / 文件路径甲 %s" % (miss17, ok_file17)
+              if not ok17
+              else "适配器 token 全在 / 独立态默认 file / 文件路径甲 intact")
+
 
 def run_supply_checks(merged, run_dir):
     """E11-E14：D2/D4 供给层 + 导出契约断言（schema 1.1）。结构断言不 import model
@@ -255,7 +329,7 @@ def run_supply_checks(merged, run_dir):
     from rdflib import RDF, OWL
 
     tag = os.path.basename(run_dir.rstrip("/"))
-    ttl_path = os.path.join(run_dir, "ontology.ttl")
+    _, _, ttl_path, _ = RX.resolve_review_paths(run_dir)
     ttl = RX.parse_ttl(ttl_path)
     supply = ttl["supply"]
     ttl2 = RX.parse_ttl(ttl_path)  # 双跑确定性参照
@@ -544,10 +618,11 @@ def main():
         if merged is not None:
             run_build_checks(merged, rd)
             run_supply_checks(merged, rd)
-    fails = [r for r in results if not r[2]]
+    fails = [r for r in results if r[2] is not None and not r[2]]
+    skipped = sum(1 for r in results if r[2] is None)
     print("-" * 60)
-    print("断言 %d 条：PASS %d / FAIL %d" % (len(results),
-          len(results) - len(fails), len(fails)))
+    print("断言 %d 条：PASS %d / FAIL %d / SKIP %d" % (len(results),
+          len(results) - len(fails) - skipped, len(fails), skipped))
     sys.exit(1 if fails else 0)
 
 

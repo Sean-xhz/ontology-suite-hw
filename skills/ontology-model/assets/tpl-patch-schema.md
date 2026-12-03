@@ -12,7 +12,7 @@
 |---|---|
 | **draft 非权威** | R2 产 `draft TTL` + `patch-report.json`，report 固定携带 `entry_c:{status:"pending_audit", authoritative:false}`。draft→权威仍走入口 (c) S4 审计→G2/G3→人工晋升，**R2 永不执行晋升**。 |
 | **零回写** | baseline TTL + golden JSON + patch 输入三文件 sha256 前后断言；输出 realpath 碰撞守卫（`--output-draft`/`--report` 解析后不得等于任一输入→exit 2）；默认输出落 **cwd**，不进 baseline 所在 run 目录。 |
-| **MAJOR 守护硬前提** | 规则编码变更（MAJOR）+ 无 `--golden`→blocked exit 1（转入口 (c)）；MAJOR + 无 Java→blocked；MINOR/PATCH + 无 Java→降级登记凭 L1/L2 放行。 |
+| **MAJOR 守护硬前提** | 实际改动规则或版本定为 MAJOR 时，须跑全部非豁免黄金用例。缺黄金集、有效用例为零或缺 Java 均 blocked；其他 MINOR/PATCH 在缺 Java 时可降级登记。 |
 | **bnode 不可寻址** | 跨 parse 的 bnode 标签随机（实证 remove no-op），契约**禁 `_:` 项**（exit 2）。SWRL 编辑走规则级 `remove_rule`/`replace_rule`（整片段按硬规范 v2 具名变量），绕开 atom 级 bnode 手术。 |
 | **单 parse 工作图** | baseline parse 一次→三元组复制到 draft 图（bnode 对象共享），所有操作在同一工作图解析执行；任一操作失败 abort 不产 draft。 |
 | **通用性 + 敏感** | 不耦合任何真实载体；本模板配例全虚构中性（票据贴现域）；skill 资产永不写真实业务数据。 |
@@ -41,7 +41,7 @@
 | `source.channel` | ✓ | `opinion`（审阅意见翻译）/ `d4`（拖拽前端）/ `manual`（手工） |
 | `source.ref` / `opinion_targets` / `author` | 可选 | 溯源登记：意见 target（如 `rule:ruleR3`）/ D4 会话 id / 作者 |
 | `base_version` | 可选 | 基线版本声明（引擎以 `owl:versionInfo` 实读为准，此字段仅登记） |
-| `bump` | 可选 | 缺省 `auto`（引擎检测）；显式 `major/minor/patch` override，低于 auto 检测→report warning（auto 值始终登记） |
+| `bump` | 可选 | 缺省 `auto`，显式 CLI `--bump` 优先于 JSON。低于自动检测级别时报告 warning，规则变更仍执行 MAJOR 守护。 |
 | `operations` | ✓ | 非空操作列表，见 §3 |
 
 ## 2. 项编码契约（全位置统一）
@@ -132,18 +132,18 @@
 ## 7. 回归子集选择（受影响子集，非全集）
 
 ```
-full(--regression-full) → 全部非 exempt
+--regression-full / 实际改动规则 / 显式 MAJOR → 全部非 exempt
 annotation-only → []（skipped，凭 L1/L2 放行）
-unanchored ∨ diff 触及 owl:imports/Ontology 级公理(除 versionInfo) → 全部非 exempt（global-change）
+unanchored ∨ 存在 owl:imports ∨ diff 触及 Ontology 级公理(除 versionInfo) → 全部非 exempt（global-change）
 否则：
   受影响集 = diff URIRef（词汇过滤）+ bnode 反向 BFS 回溯具名 owner（oneOf cell→承载属性）
-  保守扩展至不动点 = subClassOf/subPropertyOf 闭包 + equivalentClass/disjointWith/inverseOf 伙伴
-                    + domain/range 双向一跳 + 规则引用闭包（union_g=baseline∪draft 覆盖已删边）
-  纯全局用例（expect 仅 consistent/inconsistent）恒纳入（global-guard）
-  其余 refs(case.ttl URIRef ∪ expect 类/属性裸名展开) ∩ 受影响集 ≠∅ → 纳入
+  从变更项沿 baseline∪draft 的语义连接双向扩展，含类/属性继承、域值域、
+  等价与互斥、公理中的匿名节点和规则引用。无法确定影响范围时取全部非豁免用例。
+  含 consistent/inconsistent 的用例恒纳入；用例 TTL 解析失败时纳入实跑并报告错误。
+  其余 refs(case.ttl URIRef ∪ expect 个体/类/属性名按用例默认命名空间展开) ∩ 受影响集 ≠∅ → 纳入
   子集空 → skipped(no-intersection) + warning（L1/L2 已把关）
 ```
-- baseline 回归侧**必须实跑**（不信任冻结 result，可能过期/引擎漂移）；闸门=无 pass→fail 翻转 ∧ draft 无新 error ∧ draft 通过率≥baseline；inherited fail 登记不阻塞；exempt 跳过。
+- baseline 与 draft 两侧实跑。每个选中用例须在两侧都正常执行，任一侧执行出错即阻断。报告的 `comparable` 是两侧均完成的用例数，`per_case` 保留两侧错误。正常执行后，要求无 pass→fail 翻转、草稿通过率不低于基线；已存在的业务断言失败登记为 inherited fail。
 - `--cache-dir`（sha 键 canonical NT 缓存）摊销大本体 canonicalization（~60s×2），缺省无缓存=零副作用。
 
 ## 8. 保真边界 + 风险（report 与文档明示）

@@ -11,6 +11,8 @@
 1. **每条结论挂依据**：结论必须能追溯到 sim-result.inferred 的某条三元组（含其 attribution 规则 ID）或 instance.json 的输入事实。无依据的断言=违规。
 2. **label_map 是词汇表**：machine 结果里的 localname（NonDiscountable）→ 用 label_map 翻成业务名（「禁止贴现票据」）表述。映射缺失时保留 localname 并标注。
 3. **不一致是重要结论不是失败**：consistency=inconsistent 时，矛盾检出本身是 what-if 的核心产出——报告「该画像与本体的公理冲突」并给出冲突涉及的公理/规则。
+   - `consistency=unknown` 时只报告执行失败与无业务结论，引用 `materialize.engine_error`。
+   - `attribution_mode=unavailable` 且全量推理成功时，已有推断可报告，规则归因与处置档待判，引用 `attribution_errors`。
 4. **开放世界语义如实登记**：未推导≠不满足。某票据既没进 Discountable 也没进 NonDiscountable（如 AA 级承兑人）——报告为「开放世界语义下未判定」而非「可贴现」或「不可贴现」。建模方案中的同款登记（S4 残留风险）可直接引用。
 5. **处置档区分**：同为 NonDiscountable 结论，归因规则不同处置不同（R3 评级拦截 vs R5 小额仅登记不入池）——报告必须按归因规则区分处置档，不得合并为笼统「不可贴现」。
 6. **推断与输入分层呈现**：输入事实（用户画像）与推断事实（推理器产出）在报告里明确分层——业务专家需要知道「哪些是我给的，哪些是推出来的」。
@@ -18,7 +20,7 @@
 
 ## 三、存疑项登记（报告必含节）
 
-- 归因为 multi_rule_joint 的推断（多规则联合触发）
+- 归因为 multi_rule_joint 的推断（差分未区分单条规则贡献）
 - schema_propagation 类推断（非规则、schema 层传播）
 - 画像中未编译的概念（instance.scenario 里 compiler 登记的）
 - 归因模式为 none/auto-degraded 时（大本体降级）——报告注明「未做逐规则归因」

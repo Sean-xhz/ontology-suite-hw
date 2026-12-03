@@ -23,14 +23,17 @@
   A/B 本体臂注入材料的可读层（应答契约 v1.1），亦可供业务专家直读；
   深度解读仍走 interpreter agent。
 
-exit 0 一致且推理完成；exit 1 校验/推理失败；exit 2 参数错。
+exit 0 一致且所请求的推理完成 / 1 校验失败或不一致 / 2 输入或执行环境错误。
 """
 import argparse
 import json
 import os
+import shutil
 import sys
 import tempfile
 import time
+from contextlib import contextmanager, ExitStack
+from functools import lru_cache
 
 _HERE = os.path.dirname(os.path.abspath(__file__))
 for _p in (os.path.join(_HERE, "../../ontology-model/scripts"),
@@ -38,14 +41,14 @@ for _p in (os.path.join(_HERE, "../../ontology-model/scripts"),
     if _p not in sys.path:
         sys.path.insert(0, _p)
 
-from rdflib import RDF, BNode  # noqa: E402
+from rdflib import RDF, BNode, Graph  # noqa: E402
 from rdflib.namespace import Namespace  # noqa: E402
 import owlready2  # noqa: E402
 
 from run_golden_cases import (  # noqa: E402
     canonicalize_base, _prefix_header, find_java)
 from review_extract import file_sha  # noqa: E402
-from check_instance import check_instance  # noqa: E402
+from check_instance import boolean_lexical, check_instance  # noqa: E402
 
 SWRL = Namespace("http://www.w3.org/2003/11/swrl#")
 
@@ -57,11 +60,27 @@ LITERAL_FORMS = {
     "integer": lambda v: str(int(v)),
     "decimal": lambda v: '"%s"^^<http://www.w3.org/2001/XMLSchema#decimal>' % v,
     "double": lambda v: '"%s"^^<http://www.w3.org/2001/XMLSchema#double>' % v,
-    "boolean": lambda v: "true" if v else "false",
     "date": lambda v: '"%s"^^<http://www.w3.org/2001/XMLSchema#date>' % v,
     "dateTime": lambda v: '"%s"^^<http://www.w3.org/2001/XMLSchema#dateTime>' % v,
     "string": lambda v: json.dumps(str(v), ensure_ascii=False),
 }
+
+
+def load_validated_signature(ttl_path, path):
+    """两种模拟入口共用签名来源校验。省略路径时现场派生。"""
+    if path is None:
+        from extract_signature import build_signature
+        sig = build_signature(ttl_path)
+        if sig is None:
+            raise ValueError("TTL 无法提取签名")
+    else:
+        with open(path, encoding="utf-8") as fh:
+            sig = json.load(fh)
+    current = file_sha(ttl_path)
+    if not isinstance(sig, dict) or sig.get("ttl_sha") != current:
+        raise ValueError("签名 ttl_sha 与当前本体 %s 不符，请重新提取签名：%s"
+                         % (current, path or ttl_path))
+    return sig
 
 
 # ---------------------------------------------------------------- 实例编译
@@ -93,7 +112,9 @@ def compile_instance_ttl(inst, sig, prefix_header_text):
             parts.append("a <%s%s>" % (base_iri, cid))
         for key, val in (ind.get("facts") or {}).items():
             rng = (dp_by_id.get(key) or {}).get("range") or "string"
-            if isinstance(val, bool):
+            if rng == "boolean":
+                lit = boolean_lexical(val)
+            elif isinstance(val, bool):
                 lit = "true" if val else "false"
             elif isinstance(val, (int, float)):
                 # 数值编码为数值字面量（swrlb 数值比较可用；具名 datatype
@@ -121,38 +142,97 @@ def world_graph_snapshot(world):
     return nt_lines(world.as_rdflib_graph())
 
 
+@contextmanager
 def load_world(base_nt, case_nt):
-    fd, tmp = tempfile.mkstemp(suffix=".nt")
-    os.close(fd)
-    with open(tmp, "w", encoding="utf-8") as fh:
-        fh.write(base_nt)
-        fh.write(case_nt)
-    world = owlready2.World()
-    world.get_ontology(tmp).load()
-    return world, tmp
+    with tempfile.TemporaryDirectory(prefix="ontology-materialize-") as tmp:
+        path = os.path.join(tmp, "input.nt")
+        with open(path, "w", encoding="utf-8") as fh:
+            fh.write(base_nt)
+            fh.write(case_nt)
+        world = owlready2.World()
+        try:
+            world.get_ontology(path).load()
+            yield world
+        finally:
+            world.close()
 
 
 def sync_pellet(world, java):
     """Pellet 物化；不一致时抛异常（调用方捕获转报告）。"""
-    owlready2.JAVA_EXE = java
-    onto = list(world.ontologies.values())[0]
-    with onto:
-        owlready2.sync_reasoner_pellet(
-            world, infer_property_values=True, infer_data_property_values=True)
-    return onto
+    if not java:
+        raise RuntimeError("未找到 Java（Pellet 物化必需）")
+    original_java = owlready2.JAVA_EXE
+    original_options = os.environ.get("JAVA_TOOL_OPTIONS")
+    # JDK 旧版与新版的标准输出属性不同。Pellet 的 N-Triples 与输出统一用 UTF-8。
+    utf8 = "-Dfile.encoding=UTF-8 -Dsun.stdout.encoding=UTF-8 -Dstdout.encoding=UTF-8"
+    try:
+        owlready2.JAVA_EXE = java
+        os.environ["JAVA_TOOL_OPTIONS"] = " ".join(filter(None, (original_options, utf8)))
+        onto = next(iter(world.ontologies.values()))
+        with onto:
+            owlready2.sync_reasoner_pellet(
+                world, infer_property_values=True, infer_data_property_values=True)
+    finally:
+        owlready2.JAVA_EXE = original_java
+        if original_options is None:
+            os.environ.pop("JAVA_TOOL_OPTIONS", None)
+        else:
+            os.environ["JAVA_TOOL_OPTIONS"] = original_options
+
+
+@lru_cache(maxsize=4)
+def verify_pellet_utf8(java):
+    """在独立小图上检查实际 Pellet 输入、推断和读回，避免乱码进入业务结果。"""
+    from rdflib import Literal, RDFS, URIRef
+    from rdflib.namespace import OWL, XSD
+
+    source = URIRef("urn:ontology-utf8:original")
+    inferred = URIRef("urn:ontology-utf8:inferred")
+    individual = URIRef("urn:ontology-utf8:individual")
+    value = Literal("已提交", datatype=XSD.string)
+    graph = Graph()
+    graph.add((source, RDF.type, OWL.DatatypeProperty))
+    graph.add((inferred, RDF.type, OWL.DatatypeProperty))
+    graph.add((source, RDFS.subPropertyOf, inferred))
+    graph.add((individual, RDF.type, OWL.NamedIndividual))
+    graph.add((individual, source, value))
+    with load_world(graph.serialize(format="nt"), "") as world:
+        sync_pellet(world, java)
+        actual = list(world.as_rdflib_graph().objects(individual, inferred))
+        if len(actual) != 1 or str(actual[0]) != str(value):
+            raise RuntimeError("Pellet UTF-8 中文推断往返校验失败")
+
+
+def reasoning_status(run):
+    if run["engine_error"]:
+        return "unknown"
+    return "inconsistent" if run["inconsistent"] else "consistent"
+
+
+def comparison_issue(run):
+    detail = run["engine_error"] or run["inconsistent"]
+    return {"tag": run["tag"], "consistency": reasoning_status(run), "detail": detail} if detail else None
 
 
 def materialize(base_nt, case_nt, java, tag):
     """双快照 diff（实测定案的技术路线）。不一致时返回 inconsistent 标记。"""
     t0 = time.time()
-    world, tmp = load_world(base_nt, case_nt)
-    snap_assert = world_graph_snapshot(world)
-    t_load = time.time() - t0
+    snap_assert = set()
+    snap_after = set()
     inconsistent = None
     engine_error = None
-    t1 = time.time()
+    t1 = t0
     try:
-        sync_pellet(world, java)
+        if not base_nt.isascii() or not case_nt.isascii():
+            try:
+                verify_pellet_utf8(java)
+            except Exception as exc:
+                raise RuntimeError("Pellet UTF-8 往返预检失败：%s" % exc) from exc
+        with load_world(base_nt, case_nt) as world:
+            snap_assert = world_graph_snapshot(world)
+            t1 = time.time()
+            sync_pellet(world, java)
+            snap_after = world_graph_snapshot(world)
     except owlready2.base.OwlReadyInconsistentOntologyError as exc:
         msg = str(exc)
         if (not msg.strip()) or ("Ontology is inconsistent" in msg):
@@ -162,20 +242,19 @@ def materialize(base_nt, case_nt, java, tag):
     except Exception as exc:
         engine_error = "引擎运行失败（非本体不一致）: %s: %s" % (exc.__class__.__name__, str(exc)[:300])
     t_sync = time.time() - t1
-    snap_after = world_graph_snapshot(world)
-    os.unlink(tmp)
-    diff = sorted(snap_after - snap_assert)
-    retract = sorted(snap_assert - snap_after)
+    success = not (inconsistent or engine_error)
+    diff = sorted(snap_after - snap_assert) if success else []
+    retract = sorted(snap_assert - snap_after) if success else []
     return {
         "tag": tag,
         "asserted": len(snap_assert),
-        "after": len(snap_after),
+        "after": len(snap_after) if success else None,
         "diff_inferred": len(diff),
         "retracted": len(retract),
         "bnode_subject": sum(1 for l in diff if l.startswith("_:")),
         "inconsistent": inconsistent,
         "engine_error": engine_error,  # F15：引擎失败标记（与 inconsistent 分离）
-        "t_load": round(t_load, 1),
+        "t_load": round(t1 - t0, 1),
         "t_sync": round(t_sync, 1),
         "_diff_set": diff,
     }
@@ -235,6 +314,81 @@ def list_rules(nt_text):
     return sorted(local(imp) for imp in g.subjects(RDF.type, SWRL.Imp))
 
 
+def paths_overlap(left, right):
+    if os.path.realpath(left) == os.path.realpath(right):
+        return True
+    try:
+        return os.path.samefile(left, right)
+    except FileNotFoundError:
+        return False
+
+
+def check_output_paths(inputs, outputs, ttl_path, cache_dir):
+    """在推理及缓存写入前核对实际文件身份，包括已有的硬链接。"""
+    protected = [path for path in inputs if path]
+    ttl_dir = os.path.dirname(os.path.abspath(ttl_path))
+    protected.append(os.path.join(ttl_dir, "golden-cases.json"))
+    if os.path.basename(ttl_dir) == "交付物":
+        protected.append(os.path.join(os.path.dirname(ttl_dir), "golden-cases.json"))
+    cache_file = os.path.join(cache_dir, "%s.nt" % file_sha(ttl_path))
+    for path in [cache_file, *[path for path in outputs if path]]:
+        if any(paths_overlap(path, previous) for previous in protected):
+            raise ValueError("输出或缓存与输入或其他输出重合：%s" % path)
+        if os.path.lexists(path) and (os.path.islink(path) or not os.path.isfile(path)):
+            raise ValueError("输出或缓存须为普通文件：%s" % path)
+        protected.append(path)
+    for path in (path for path in outputs if path):
+        if not os.path.isdir(os.path.dirname(os.path.abspath(path))):
+            raise ValueError("输出目录不存在：%s" % path)
+
+
+@contextmanager
+def stage_result(path, text=None):
+    stage = None
+    try:
+        with tempfile.NamedTemporaryFile(mode="w", encoding="utf-8", delete=False,
+                                         prefix=".ontology-", dir=os.path.dirname(os.path.abspath(path))) as fh:
+            stage = fh.name
+            if text is not None:
+                fh.write(text)
+        yield stage
+    finally:
+        if stage is not None and os.path.lexists(stage):
+            os.unlink(stage)
+
+
+def write_results(outputs, *, replace=True):
+    """同目录暂存完整输出。若配套文件发布失败，恢复已变更的副本。"""
+    published = []
+    with ExitStack() as stack:
+        staged = {path: stack.enter_context(stage_result(path, content)) for path, content in outputs}
+        backups = {}
+        if replace and len(staged) > 1:
+            for path in staged:
+                if os.path.exists(path):
+                    backup = stack.enter_context(stage_result(path))
+                    shutil.copy2(path, backup)
+                    backups[path] = backup
+        try:
+            for path, stage in staged.items():
+                if replace:
+                    os.replace(stage, path)
+                else:
+                    try:
+                        os.link(stage, path)
+                    except FileExistsError:
+                        continue
+                published.append(path)
+        except OSError:
+            for path in reversed(published):
+                if path in backups:
+                    os.replace(backups[path], path)
+                else:
+                    os.unlink(path)
+            raise
+    return published
+
+
 def canonical_with_cache(ttl_path, cache_dir):
     """canonicalize_base 带缓存（大规模本体 ~60s 的一次性成本摊销）。键=TTL sha12。"""
     sha = file_sha(ttl_path)
@@ -246,8 +400,7 @@ def canonical_with_cache(ttl_path, cache_dir):
     with open(ttl_path, encoding="utf-8") as fh:
         text = fh.read()
     nt, _ = canonicalize_base(text)
-    with open(cache_file, "w", encoding="utf-8") as fh:
-        fh.write(nt)
+    write_results([(cache_file, nt)], replace=False)
     return nt, sha, False
 
 
@@ -306,9 +459,16 @@ def render_md(result):
         lines.append("- 场景：%s" % result["scenario"])
     if result.get("query"):
         lines.append("- 业务问题：%s" % result["query"])
-    lines.append("- 一致性：%s" % ("一致" if result["consistency"] == "consistent"
-                                  else "**不一致**（%s）" % (result.get("inconsistency_detail") or "见 JSON")))
     mat = result.get("materialize") or {}
+    status = result["consistency"]
+    if status == "unknown":
+        lines.append("- 一致性：**无结论**")
+        lines.append("- 执行错误：%s" % (mat.get("engine_error") or "见 JSON"))
+        return "\n".join(lines) + "\n"
+    if status == "inconsistent":
+        lines.append("- 一致性：**不一致**（%s）" % (result.get("inconsistency_detail") or "见 JSON"))
+        return "\n".join(lines) + "\n"
+    lines.append("- 一致性：一致")
     lines.append("- 推断新增 %s 条（回撤 %s 条，预期 0）；归因模式：%s"
                  % (mat.get("diff_inferred", "?"), mat.get("retracted", "?"),
                     result.get("attribution_mode", "?")))
@@ -340,6 +500,9 @@ def render_md(result):
         for r in sorted(rules):
             lines.append("- %s：%s（贡献推断 %d 条）"
                          % (name(r), r, result["attribution_summary"][r]))
+    elif result.get("attribution_errors"):
+        for issue in result["attribution_errors"]:
+            lines.append("- 对照 %s 无法用于归因（%s）" % (issue["tag"], issue["detail"]))
     else:
         lines.append("- 逐规则归因未开启（%s）——依据溯源见 JSON `attribution` 字段。"
                     % result.get("attribution_mode", "none"))
@@ -362,18 +525,18 @@ def main():
     for path, code in ((args.instance, "--instance"), (args.ttl, "--ttl")):
         if not os.path.exists(path):
             sys.stderr.write("exit 2: %s 不存在：%s" % (code, path) + "\n"); sys.exit(2)
-    with open(args.instance, encoding="utf-8") as fh:
-        inst = json.load(fh)
-
-    # ---- signature（缺则现场提取）
-    if args.signature and os.path.exists(args.signature):
-        with open(args.signature, encoding="utf-8") as fh:
-            sig = json.load(fh)
-    else:
-        from extract_signature import build_signature
-        sig = build_signature(args.ttl)
-        if sig is None:
-            sys.stderr.write("exit 1: TTL 无法提取签名" + "\n"); sys.exit(1)
+    out = args.json_output or os.path.join(
+        os.path.dirname(os.path.abspath(args.instance)), "sim-result.json")
+    cache_dir = args.cache_dir or os.path.join(
+        os.path.dirname(os.path.abspath(args.instance)), ".sim-cache")
+    try:
+        check_output_paths([args.instance, args.ttl, args.signature], [out, args.render_md],
+                           args.ttl, cache_dir)
+        with open(args.instance, encoding="utf-8") as fh:
+            inst = json.load(fh)
+        sig = load_validated_signature(args.ttl, args.signature)
+    except (OSError, ValueError) as exc:
+        ap.exit(2, "exit 2: 签名输入错误：%s\n" % exc)
 
     # ---- 机械校验（SG1 机器侧：拦臆造）
     errors, warnings = check_instance(inst, sig)
@@ -387,10 +550,13 @@ def main():
     notes = list(warnings)
 
     # ---- canonical（缓存）
-    cache_dir = args.cache_dir or os.path.join(
-        os.path.dirname(os.path.abspath(args.instance)), ".sim-cache")
     t0 = time.time()
-    base_nt, sha, cached = canonical_with_cache(args.ttl, cache_dir)
+    try:
+        base_nt, sha, cached = canonical_with_cache(args.ttl, cache_dir)
+    except (OSError, ValueError) as exc:
+        ap.exit(2, "exit 2: canonical 缓存失败：%s\n" % exc)
+    if sig["ttl_sha"] != sha:
+        ap.exit(2, "exit 2: 本体在签名校验后发生变更，请重试\n")
     t_canon = round(time.time() - t0, 1)
     rules = list_rules(base_nt)
     if cached:
@@ -413,35 +579,44 @@ def main():
     cg.parse(data=_prefix_header(base_text) + "\n" + case_ttl, format="turtle")
     case_nt = cg.serialize(format="nt")
     full = materialize(base_nt, case_nt, java, "full")
-    if full.get("engine_error"):  # F15：引擎失败≠本体不一致，分离报告
-        print("⚠ 引擎运行失败（非本体不一致）：%s" % full["engine_error"])
-    if full["inconsistent"]:
-        print("⚠ 本体+实例不一致（矛盾画像被推理机检出）：%s" % full["inconsistent"])
+    status = reasoning_status(full)
+    if status != "consistent":
+        print("一致性%s：%s" % (
+            "无结论" if status == "unknown" else "检出冲突",
+            full["engine_error"] or full["inconsistent"]))
 
     # ---- 归因（逐规则启停；line→贡献规则映射 + 汇总）
-    attr_summary, line_attr = {}, {}
-    if do_attr and full["diff_inferred"]:
+    attr_summary, line_attr, attr_errors = {}, {}, []
+    if do_attr and status == "consistent" and full["diff_inferred"]:
         # 无规则基线（schema 传播层）
         norules_nt = base_nt
         for r in rules:
             norules_nt = drop_rule(norules_nt, r)
         e_norules = materialize(norules_nt, case_nt, java, "norules")
-        norules_diff = set(e_norules["_diff_set"])
+        issue = comparison_issue(e_norules)
+        if issue:
+            attr_errors.append(issue)
 
         per_rule_gain = {}
-        for r in rules:
+        full_diff = set(full["_diff_set"])
+        for r in rules if not attr_errors else ():
             e_r = materialize(drop_rule(base_nt, r), case_nt, java, "no_" + r)
-            per_rule_gain[r] = set(full["_diff_set"]) - set(e_r["_diff_set"])
-            e_r.pop("_diff_set")
+            issue = comparison_issue(e_r)
+            if issue:
+                attr_errors.append(issue)
+                break
+            per_rule_gain[r] = full_diff - set(e_r["_diff_set"])
 
-        for line in full["_diff_set"]:
-            if line in norules_diff:
-                line_attr[line] = ["schema_propagation"]
-            else:
-                contributors = [r for r in rules if line in per_rule_gain[r]]
-                line_attr[line] = contributors or ["multi_rule_joint"]
-            for r in line_attr[line]:
-                attr_summary[r] = attr_summary.get(r, 0) + 1
+        if not attr_errors:
+            norules_diff = set(e_norules["_diff_set"])
+            for line in full["_diff_set"]:
+                if line in norules_diff:
+                    line_attr[line] = ["schema_propagation"]
+                else:
+                    contributors = [r for r in rules if line in per_rule_gain[r]]
+                    line_attr[line] = contributors or ["multi_rule_joint"]
+                for r in line_attr[line]:
+                    attr_summary[r] = attr_summary.get(r, 0) + 1
 
     # ---- label 映射（interpreter 消费）
     label_map = {c["id"]: c.get("label", "") for c in sig["classes"]}
@@ -457,7 +632,7 @@ def main():
         "scenario": inst.get("scenario", ""),
         "query": inst.get("query", ""),
         "ontology": {"ttl": args.ttl, "sha": sha},
-        "consistency": "inconsistent" if full["inconsistent"] else "consistent",
+        "consistency": status,
         "inconsistency_detail": full["inconsistent"],
         "materialize": full,
         "inferred": [
@@ -465,39 +640,45 @@ def main():
             for line, h in zip(full_set_lines, humanize_diff(
                 full_set_lines, {i["name"] for i in inst.get("individuals", [])}))
         ],
-        "attribution_summary": attr_summary if do_attr else None,
-        "attribution_mode": "rules" if do_attr else ("auto-degraded" if
-                             args.attribution == "rules" and not do_attr else "none"),
+        "attribution_summary": attr_summary if do_attr and status == "consistent" and not attr_errors else None,
+        "attribution_mode": ("unavailable" if do_attr and (status != "consistent" or attr_errors)
+                             else "rules" if do_attr else
+                             "auto-degraded" if args.attribution == "rules" else "none"),
+        "attribution_errors": attr_errors,
         "rules_total": len(rules),
         "label_map": label_map,
         "notes": notes,
         "cache": {"dir": cache_dir, "hit": cached, "t_canonical": t_canon},
     }
 
-    out = args.json_output or os.path.join(
-        os.path.dirname(os.path.abspath(args.instance)), "sim-result.json")
-    with open(out, "w", encoding="utf-8") as fh:
-        json.dump(result, fh, ensure_ascii=False, indent=1)
-    if args.render_md:
-        with open(args.render_md, "w", encoding="utf-8") as fh:
-            fh.write(render_md(result))
+    execution_ok = status != "unknown" and not attr_errors
+    try:
+        outputs = [(out, json.dumps(result, ensure_ascii=False, indent=1))]
+        if args.render_md:
+            outputs.append((args.render_md, render_md(result)))
+        written = write_results(outputs, replace=execution_ok)
+    except OSError as exc:
+        ap.exit(2, "exit 2: 结果写入失败：%s\n" % exc)
 
     print("=" * 60)
-    print("what-if 物化完成 →", out)
-    if args.render_md:
+    print("what-if 执行报告 →" if out in written else "保留上次报告 →", out)
+    if args.render_md in written:
         print("业务语言渲染 →", args.render_md)
-    print("一致性：%s ｜ 推断 %d 条（其中实例级 %d）｜ 回撤 %d（预期 0）" % (
-        result["consistency"], full["diff_inferred"],
-        sum(1 for h in result["inferred"] if h["instance_level"]),
-        full["retracted"]))
-    if do_attr:
+    if status == "consistent":
+        print("一致性：一致 ｜ 推断 %d 条（其中实例级 %d）｜ 回撤 %d（预期 0）" % (
+            full["diff_inferred"], sum(1 for h in result["inferred"] if h["instance_level"]),
+            full["retracted"]))
+    if attr_errors:
+        issue = attr_errors[0]
+        print("归因无结论：对照 %s（%s）" % (issue["tag"], issue["detail"]))
+    elif result["attribution_summary"] is not None:
         print("归因分布：", json.dumps(attr_summary, ensure_ascii=False))
     for h in result["inferred"]:
         if h["instance_level"]:
             print("  ▸ %s --%s--> %s %s" % (
                 h["subject"], h["predicate"], h["object"],
                 ("〔%s〕" % "+".join(h["attribution"])) if h["attribution"] else ""))
-    sys.exit(0 if result["consistency"] == "consistent" else 1)
+    sys.exit(2 if status == "unknown" or attr_errors else int(status == "inconsistent"))
 
 
 if __name__ == "__main__":

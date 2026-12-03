@@ -37,5 +37,5 @@ jobs:
       # 此步验证可选依赖可安装 + doctor 探测，不改变 T14 canonical 断言。
       - name: Install LibreOffice (ingest office render, optional)
         run: sudo apt-get update && sudo apt-get install -y --no-install-recommends libreoffice
-      - name: Suite acceptance (T1-T15 + py_compile)
+      - name: Suite acceptance
         run: python scripts/run_suite_tests.py

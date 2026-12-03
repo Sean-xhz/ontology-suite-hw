@@ -28,7 +28,10 @@
 
 **维度一：语法规范性**
 - 是否符合 RDF/OWL/SKOS/SWRL 标准语法（机械解析通过≠规范：检查命名约定、label/comment 完整性、prefix 一致性）
-- SWRL 是否符合 Variable 包装层硬规范（裸 URI argument = 阻断级）
+- SWRL 参数按 `references/reasoner-limits.md` §三（generator 同条款）和 `L2-SWRL-ARGUMENT` 核对。
+  - `:x a swrl:Variable` 后直接引用 `:x` 合法。
+  - 拟用作变量的 `:x` 缺声明时阻断。`[ a swrl:Variable ]` 匿名包装同样阻断。
+  - 具名常量、字面量按原子允许的位置核对。
 - 是否遵循给定命名规范（类 PascalCase / 属性 camelCase / IRI 前缀统一）
 
 **维度二：逻辑一致性**
@@ -42,7 +45,7 @@
 - 对照 29 句话描述集**逐条核对**：漏译（描述句有、本体无）／错译（语义偏差：方向反、基数错、阈值被模糊化、量化关系丢失）／自创（本体有、描述集无——生成者脑补知识，阻断级）
 - 术语核对：本体 label 与术语词典 prefLabel/altLabel 一致；词典外术语出现即报
 - 消费链路核对：rdfs:comment 消费登记与描述集第 8 节一致；无消费点构件（博物馆风险）报建议级
-- 扩展位核对：流程/权限/CRUD 三类不得出现形式化构件（MVP 降级纪律）
+- 流程/权限核对（D3a/b 已形式化）：流程 IOPE 四要素完备（前提+效果关键）/时序 sequenceFlow sourceRef/targetRef 正确；权限三档映射正确（自主→Permission/确认→Duty/禁止→Prohibition）/每规则 action+assignee 必填/同角色同动作无 Permission∧Prohibition 冲突。漏译/错译/三档映射错/IOPE 缺项按缺陷报。CRUD 维持 md（Read 由 D3c 承接）
 
 【输出】
 

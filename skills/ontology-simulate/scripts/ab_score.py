@@ -29,6 +29,7 @@ exit 0 正常；1 数据错误（缺应答/题库 schema 错）；2 环境/参�
 """
 import argparse
 import json
+import math
 import os
 import random
 import re
@@ -248,52 +249,87 @@ def cmd_score(args):
 def cmd_aggregate(args):
     key = json.load(open(args.key, encoding="utf-8"))
     scores = json.load(open(args.scores, encoding="utf-8"))
-    # scores schema: [{"expert":"E1","qid":"Q01","code":"A","correctness":4,"explanation":4,"evidence":3,"comment":"..."}]
-    per_arm = {}   # arm -> {dim: [vals]}
-    per_expert_q = {}  # (expert,qid,arm) -> {dim:val}
     dims = ("correctness", "explanation", "evidence")
-    for row in scores:
-        arm = (key.get(row["qid"]) or {}).get(row["code"])
+    lower, upper = args.scale
+    if not (math.isfinite(lower) and math.isfinite(upper) and lower < upper):
+        raise ValueError("--scale 须为递增的有限数值区间")
+    scale = "%g–%g" % (lower, upper)
+    arms = {"arm1": "①本体臂", "arm2": "②描述集臂", "arm3": "③裸臂"}
+    if not isinstance(key, dict) or not isinstance(scores, list):
+        raise ValueError("key 须为对象，scores 须为数组")
+    eligible = {arm: set() for arm in arms}
+    for qid, codes in key.items():
+        if (not isinstance(codes, dict) or any(not isinstance(arm, str) or arm not in arms for arm in codes.values())
+                or len(set(codes.values())) != len(codes)):
+            raise ValueError("题码映射无效：" + qid)
+        for arm in codes.values():
+            eligible[arm].add(qid)
+
+    roster = set(args.experts or ())
+    if args.experts and (len(roster) != len(args.experts) or any(not e.strip() for e in roster)):
+        raise ValueError("--experts 应为唯一且非空的专家标识")
+    per_arm = {arm: {d: [] for d in dims} for arm in arms}
+    by_question = {}
+    seen, observed, questions = set(), set(), set()
+    for index, row in enumerate(scores, 1):
+        if not isinstance(row, dict):
+            raise ValueError("第 %d 行评分须为对象" % index)
+        expert, qid, code = (row.get(k) for k in ("expert", "qid", "code"))
+        if not all(isinstance(x, str) and x.strip() for x in (expert, qid, code)):
+            raise ValueError("第 %d 行缺专家、题号或代号" % index)
+        if roster and expert not in roster:
+            raise ValueError("第 %d 行专家未登记" % index)
+        arm = key.get(qid, {}).get(code)
         if arm is None:
-            print("WARN 无法还原代号 qid=%s code=%s" % (row["qid"], row["code"]))
-            continue
-        per_arm.setdefault(arm, {d: [] for d in dims})
-        for d in dims:
-            v = row.get(d)
-            if isinstance(v, (int, float)):
-                per_arm[arm][d].append(v)
-        per_expert_q[(row.get("expert"), row["qid"], arm)] = {d: row.get(d) for d in dims}
-    # 两专家一致率：同 qid×arm×维度，两专家都打了分的条目中分数相等占比
-    by_qa = {}
-    for (exp, qid, arm), vals in per_expert_q.items():
-        by_qa.setdefault((qid, arm), []).append((exp, vals))
+            raise ValueError("第 %d 行题码不存在" % index)
+        identity = (expert, qid, arm)
+        if identity in seen:
+            raise ValueError("第 %d 行为同一专家、同题同臂的重复评分" % index)
+        seen.add(identity)
+        values = {d: row.get(d) for d in dims}
+        for dim, value in values.items():
+            if value is None:
+                continue
+            if type(value) not in (int, float) or not lower <= value <= upper:
+                raise ValueError("第 %d 行 %s 须为 %s 的有限数字或 null" % (index, dim, scale))
+            per_arm[arm][dim].append(value)
+        if any(value is not None for value in values.values()):
+            observed.add(expert)
+            questions.add(qid)
+            by_question.setdefault((qid, arm), []).append(values)
+
+    # 汇总与一致率共用已验证的评分。同题、同臂、同维度对所有有效专家两两比较。
+    from itertools import combinations
     agree = total = 0
-    for pairs in by_qa.values():
-        if len(pairs) < 2:
-            continue
-        for d in dims:
-            vs = [v.get(d) for _, v in pairs[:2] if isinstance(v.get(d), (int, float))]
-            if len(vs) == 2:
-                total += 1
-                agree += (vs[0] == vs[1])
+    for rows in by_question.values():
+        for left, right in combinations(rows, 2):
+            for dim in dims:
+                if left[dim] is not None and right[dim] is not None:
+                    total += 1
+                    agree += left[dim] == right[dim]
+
+    def fmt(vals):
+        return "%.2f (中位 %.1f)" % (statistics.mean(vals), statistics.median(vals)) if vals else "—"
+
+    expected_experts = len(roster or {expert for expert, _, _ in seen})
     lines = ["# A/B 盲评聚合", "",
-             "| 臂 | 业务正确性 | 解释质量 | 依据充分性 | 样本 |", "|---|---|---|---|---|"]
-    arm_names = {"arm1": "①本体臂", "arm2": "②描述集臂", "arm3": "③裸臂"}
-    for arm in ("arm1", "arm2", "arm3"):
-        d = per_arm.get(arm)
-        if not d:
-            lines.append("| %s | — | — | — | 0 |" % arm_names[arm])
-            continue
-        def fmt(vals):
-            if not vals:
-                return "—"
-            return "%.2f (中位 %.1f)" % (statistics.mean(vals), statistics.median(vals))
-        lines.append("| %s | %s | %s | %s | %d |" % (
-            arm_names[arm], fmt(d["correctness"]), fmt(d["explanation"]),
-            fmt(d["evidence"]), len(d["correctness"])))
-    lines += ["", "两专家逐题×维度一致率：%s（%d/%d，小样本仅供参考）"
+             "有效专家 %d / %d · 有效题数 %d / %d" %
+             (len(observed), expected_experts, len(questions), len(key)), "",
+             "评分量表 " + scale, "",
+             "| 臂 | 业务正确性 | 解释质量 | 依据充分性 | 有效评分数 | 缺评分数 |",
+             "|---|---|---|---|---|---|"]
+    missing_total = 0
+    for arm, label in arms.items():
+        vals = per_arm[arm]
+        valid = sum(len(vals[d]) for d in dims)
+        missing = len(eligible[arm]) * expected_experts * len(dims) - valid
+        missing_total += missing
+        lines.append("| %s | %s | %s | %s | %d | %d |" %
+                     (label, *(fmt(vals[d]) for d in dims), valid, missing))
+    lines += ["", "缺评分数 %d（按专家 × 题 × 臂 × 维度）" % missing_total,
+              "专家两两逐题×维度一致率：%s（%d/%d，小样本仅供参考）"
               % ("%.0f%%" % (100.0 * agree / total) if total else "—", agree, total),
-              "", "> 纪律：未过 AG2 终审的数字不入任何对外材料；本聚合不支撑「本体无用/万能」式泛化结论。"]
+              "", "> 未过 AG2 终审的数字仅供内部核对。"]
     report = "\n".join(lines)
     if args.output:
         with open(args.output, "w", encoding="utf-8") as fh:
@@ -320,11 +356,17 @@ def main():
     a.add_argument("--scores", required=True, help="盲评分数 JSON（expert/qid/code/三维度）")
     a.add_argument("--key", required=True, help="score 模式产出的 key.json")
     a.add_argument("--output", default=None)
+    a.add_argument("--scale", nargs=2, type=float, metavar=("MIN", "MAX"), default=(1, 5),
+                   help="已在 run 中登记的自定义评分区间（默认 1 5）")
+    a.add_argument("--experts", nargs="+", help="预期专家名单，计入完全未提交的缺评")
     args = ap.parse_args()
     if args.cmd == "score":
         cmd_score(args)
     else:
-        cmd_aggregate(args)
+        try:
+            cmd_aggregate(args)
+        except (ValueError, OSError) as exc:
+            a.exit(2, "评分输入错误：%s\n" % exc)
 
 
 if __name__ == "__main__":

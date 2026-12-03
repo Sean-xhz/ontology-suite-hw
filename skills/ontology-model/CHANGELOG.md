@@ -2,6 +2,24 @@
 
 > semver（MAJOR.MINOR.PATCH）：MAJOR=执行契约不兼容变更（Stage/闸门/交付契约）；MINOR=新增能力或条款；PATCH=措辞与修正。当前版本登记于 SKILL.md frontmatter `metadata.version`。子协议版本（golden-cases / shapes / query-templates / patch schema、SWRL 规范）独立登记，不随 skill 版本联动。
 
+## 1.16.2 (2026-12-02)
+
+- 数值 SHACL 接受相容的 XSD 数值类型。SWRL 校验识别未声明参数和匿名变量包装。
+
+## 1.16.1 (2026-12-02)
+
+- 黄金用例按类 IRI 检查直接与间接成员关系。
+- 实际规则改动执行全部有效黄金用例。普通结构补丁按语义依赖选例，报告列出双方执行错误和可比较用例数。
+
+## 1.16.0 (2026-12-02)
+- 流程/权限语义形式化（D3a/b）：§5 流程活动类编译为本地 BPMN 核心词汇实例（Process/Task/SequenceFlow + IOPE 四属性，标准对齐表登记 sBPMN/BBO 映射，零 imports）；§6 权限管控类编译为 ODRL W3C 标准词汇 Policy（三档 Permission/Duty/Prohibition + action/assignee）。
+- 机械校验：L2-PROCESS（时序悬挂/IOPE 缺项）+ L2-PERMISSION（三档冲突/缺项）+ SHACL 权限缺项辅助；词表权威 references/bpmn-odrl-vocabulary.md。
+- 子协议版本不变。
+
+## 1.15.0 (2026-11-26)
+- 建模方案模板新增 §五.2 构件状态登记表：例外式登记待裁量构件（待确认项/编译缺口/G2 未决争议）+ 裁定依据，未列默认已确认；生成器按 G1/G2 裁定状态填写，与编译缺口登记镜像一致，供审阅页认知状态视觉编码。
+- 子协议版本不变。
+
 ## 1.14.4 (2026-11-26)
 - find_java 严格化（isfile+X_OK 校验，无 Java 环境正确 exit2 降级）。
 - 子协议版本不变。

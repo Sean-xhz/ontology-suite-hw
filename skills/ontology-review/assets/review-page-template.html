@@ -225,6 +225,7 @@ body.d4-mode .d4-banner{display:block}
   <a href="#sec-axioms">④ 公理</a>
   <a href="#sec-rules">⑤ 规则</a>
   <a href="#sec-skos">⑥ 术语</a>
+  <a href="#sec-process-permissions" id="nav-process-permissions" hidden>流程与权限</a>
   <a href="#sec-opinions">⑦ 审阅意见（<span id="op-count">0</span>）</a>
   <a href="#sec-d4" class="d4-ui">✎ D4 编辑（<span id="d4-count">0</span>）</a>
 </nav>
@@ -234,7 +235,7 @@ body.d4-mode .d4-banner{display:block}
     <b>真实载体 patch 不出本地</b>（含字面量值，同意见分级）。</div>
   <section id="sec-graph">
     <h2>① 类图（点击节点看详情）</h2>
-    <p class="hint">实线=继承（子类→父类）；带标签蓝线=对象属性（域→值域）；虚框=规则结论类（衍生）。<span class="d4-ui">编辑态可拖类节点改继承（parents_guard 守卫）。</span></p>
+    <p class="hint">实线=继承（子类→父类）；带标签蓝线=对象属性（域→值域）；虚框=规则结论类（衍生）；黄底虚框半透明=待裁量（待 G1/G2 裁定，IT-05）。<span class="d4-ui">编辑态可拖类节点改继承（parents_guard 守卫）。</span></p>
     <div class="graph-box">
       <div class="graph-toolbar">
         <span class="gt-title">类继承树（①b 可折叠）</span>
@@ -264,6 +265,7 @@ body.d4-mode .d4-banner{display:block}
         <span class="lg"><span class="sw" style="background:#2563eb"></span>类</span>
         <span class="lg"><span class="sw" style="background:#f59e0b;border-radius:2px"></span>属性</span>
         <span class="lg"><span class="sw" style="background:#a78bfa"></span>union 枢纽</span>
+        <span class="lg"><span class="sw" style="background:#fbbf24;border:1px dashed #b45309;opacity:.6"></span>待裁量</span>
       </div>
       <p class="graph-hint">类→属性→值域；union 域/值域经枢纽节点收编（匿名集合成员展开）。<span class="d4-ui">编辑态点属性边可改域/值域（仅具名边；union 边禁用转入口 (c)）。</span></p>
     </div>
@@ -283,6 +285,7 @@ body.d4-mode .d4-banner{display:block}
         <span class="lg"><span class="sw" style="background:#f59e0b"></span>属性</span>
         <span class="lg"><span class="sw" style="background:#10b981"></span>约束构件</span>
         <span class="lg"><span class="sw" style="background:#94a3b8"></span>datatype</span>
+        <span class="lg"><span class="sw" style="background:#fbbf24;border:1px dashed #b45309;opacity:.6"></span>待裁量</span>
       </div>
       <p class="graph-hint">从 TTL OWL 公理构件提取（Restriction/等价/互斥/hasKey/特征/逆/datatype facet/受控值）；点约束节点看 md 公理行 overlay。<b>表仍权威</b>，md_only（应用层/md 承载无 TTL 构件）显式列出。</p>
     </div>
@@ -302,6 +305,7 @@ body.d4-mode .d4-banner{display:block}
         <span class="lg"><span class="sw" style="background:#3b82f6"></span>条件 atom（body）</span>
         <span class="lg"><span class="sw" style="background:#10b981"></span>结论 atom（head）</span>
         <span class="lg"><span class="sw" style="background:#f59e0b;border-radius:50%"></span>变量</span>
+        <span class="lg"><span class="sw" style="background:#fbbf24;border:1px dashed #b45309;opacity:.6"></span>待裁量</span>
       </div>
       <p class="graph-hint">规则枢纽→条件 atom（①②③序）/→结论 atom；atom→变量绑定边（跨规则同名变量合并）；字面量实参内联 atom 标签。点 atom 看通俗翻译+批注。</p>
     </div>
@@ -318,11 +322,17 @@ body.d4-mode .d4-banner{display:block}
       <div class="graph-legend">
         <span class="lg"><span class="sw" style="background:#0ea5e9"></span>概念</span>
         <span class="lg"><span class="sw" style="background:#fbbf24;border:1px dashed #b45309"></span>词典未定义</span>
+        <span class="lg"><span class="sw" style="background:#fbbf24;border:1px dashed #b45309;opacity:.6"></span>待裁量（半透明）</span>
       </div>
       <p class="graph-hint">child→parent（broader）多父边；虚框琥珀=词典未定义（结构节点）。点概念看定义+批注。</p>
     </div>
     <div class="print-only" id="print-skos"></div>
     <div id="skos"></div>
+  </section>
+
+  <section id="sec-process-permissions" hidden>
+    <h2>流程与权限</h2>
+    <div id="process-permissions"></div>
   </section>
 
   <section id="sec-opinions">
@@ -344,6 +354,7 @@ body.d4-mode .d4-banner{display:block}
         <button class="primary" id="d4-export">导出 patch JSON</button>
         <button class="annot" id="d4-clear-staged">清空待导出</button>
         <button class="annot" id="d4-new-session">基线刷新·新会话</button>
+        <button class="annot" id="d4-import-legacy">查看可恢复的旧草稿</button>
       </div>
     </div>
     <div class="d4-drawer">
@@ -353,15 +364,45 @@ body.d4-mode .d4-banner{display:block}
       <input type="file" id="d4-report-file" accept=".json,application/json">
       <div class="d4-report" id="d4-report-view"></div>
     </div>
+    <details class="d4-drawer">
+      <summary>校验传输（D4-乙 · 集成模式需后端 R2 API）</summary>
+      <p class="hint" style="padding-left:0">默认<b>文件模式</b>（路径甲，单文件零依赖离线铁律）。集成平台态可切 <b>HTTP</b>：页面 fetch 后端 R2 API（后端跑完整 R2 含 Java 回归），专家不离页全校验；浏览器仍不跑 CLI。独立态勿切（无后端）。</p>
+      <label style="display:block;margin:6px 0">模式 <select id="d4-transport-mode"><option value="file">文件（路径甲）</option><option value="http">HTTP（集成后端）</option></select></label>
+      <label style="display:block;margin:6px 0">endpoint <input id="d4-transport-endpoint" placeholder="https://…/api（集成态）" style="width:100%"></label>
+    </details>
     <div class="d4-drawer">
       <h3>编排器序列（浏览器不跑 CLI · G6）</h3>
       <pre style="font-size:11.5px;background:#f4f6f9;border:1px dashed var(--line);border-radius:6px;padding:10px;overflow-x:auto">review extract → review page → 专家 D4 编辑 → export patch.json
-→ ontology_cli.py model patch &lt;run&gt;/ontology.ttl patch.json \
+→ ontology_cli.py model patch &lt;当前本体 TTL&gt; patch.json \
     --golden &lt;run&gt;/golden-cases.json [--with-l3] \
     --output-draft &lt;工作区&gt;/draft.ttl --report &lt;工作区&gt;/patch-report.json
 → 晋升前终检 --regression-full → report 回读检视
 → 入口 (c) S4 审计 → G2/G3 → 人工晋升 → 重跑 review extract/page 复核</pre>
+      <p class="hint" style="padding-left:0">相对 run 根的本体路径 <code id="d4-ttl-path"></code></p>
       <p class="hint" style="padding-left:0">输出落工作区 cwd 不进 run 目录（R2 零回写）；sha256 错配→引擎 exit 2→重审提示（铁律 5）。ingest_opinions 零改动（D4 patch 不经 ingest）。</p>
+    </div>
+  </section>
+
+  <section id="sec-quicktest" class="d4-ui">
+    <h2>⚡ 规则快测（IT-08 · ⑤区联动 · 路径甲）</h2>
+    <p class="hint">从⑤区规则卡 / atom 侧面板点「快测」选规则 → 页面产最小实例模板 + 请求 JSON + CLI 指引 →
+      编排器外接 <code>ontology_cli.py simulate quick-test</code>（Java/Pellet，浏览器不跑）→ 回读 qt-result.json →
+      fires 证据挂意见（导出后 ingest_opinions 附录零改动透传）。默认全语境边际贡献（限制⑭安全区）；--isolate 真隔离档双跑确认。
+      <b>真实载体请求/证据含个体名/字面量——不出本地（同意见分级）。</b></p>
+    <div class="d4-drawer">
+      <h3>快测请求</h3>
+      <div id="qt-rule-info" class="fam">（从⑤区点「快测」选规则）</div>
+      <p class="hint" style="padding-left:0">最小实例模板（骨架，须补全个体 classes〔E03〕与字面量值；derived 类禁断言〔E04〕；受控值精确成员〔E07〕）：</p>
+      <textarea id="qt-instance" style="width:100%;height:160px;font-family:monospace;font-size:11.5px" spellcheck="false"></textarea>
+      <div class="d4-actions"><button class="primary" id="qt-export">导出快测请求 JSON</button></div>
+      <pre id="qt-cli" style="font-size:11.5px;background:#f4f6f9;border:1px dashed var(--line);border-radius:6px;padding:10px;overflow-x:auto"></pre>
+    </div>
+    <div class="d4-drawer">
+      <h3>快测结果回读（离线闭环）</h3>
+      <p class="hint" style="padding-left:0">选 <b>qt-result.json</b>（quick_test CLI 产出，<b>不是</b>导出的 qt-request.json）——读回 fires 三态判定 + 贡献三元组 + 限制⑭登记。误选请求会提示并给 CLI 指引。</p>
+      <input type="file" id="qt-result-file" accept=".json,application/json">
+      <div class="d4-report" id="qt-result-view"></div>
+      <div class="d4-actions"><button class="primary" id="qt-attach" style="display:none">附证据到意见</button></div>
     </div>
   </section>
 </main>
@@ -399,7 +440,6 @@ body.d4-mode .d4-banner{display:block}
 
 <script>
 const DATA = __DATA_JSON__;
-const STORE_KEY = "onto-review-opinions-" + (DATA.meta.run_dir || "").replace(/[^a-z0-9]/gi,"");
 
 // ========== D2/D4 基础层（1.3.0；schema 1.1 守卫，legacy 降级）==========
 // 数据层升级判定：legacy review.json（无 supply/iri_map）→D2 图显 hint、D4 禁用。
@@ -407,8 +447,16 @@ const HAS_SUPPLY = (DATA.schema_version === "1.1") && DATA.iri_map
   && Object.keys(DATA.iri_map).length > 0;
 const SUPPLY_META = DATA.supply_meta || {};
 const BASE_NS = SUPPLY_META.base_ns || "";
-const TTL_SHA_FULL = (DATA.meta.sources && DATA.meta.sources.ttl
-  && DATA.meta.sources.ttl.sha256_full) || "";
+// IT-05 认知状态：construct_status（md §五.2 派生，local_name→状态）。legacy 无字段→空→静默降级。
+const CONSTRUCT_STATUS = DATA.construct_status || {};
+function statusOf(id){
+  const s = String(id);
+  if(CONSTRUCT_STATUS[s] === "待裁量") return true;
+  return CONSTRUCT_STATUS[s.replace(/^[a-z]+:/,"")] === "待裁量";  // 剥 c:/p:/dt:/r:/s: 节点前缀
+}
+const TTL_SOURCE=(DATA.meta.sources&&DATA.meta.sources.ttl)||{};
+const TTL_SHA_FULL=TTL_SOURCE.sha256_full||"";
+const TTL_PATH=TTL_SOURCE.path||"ontology.ttl";
 
 // GRAPHS 注册表：六板块 cy 句柄集中（① classes / ③ props / ④ axioms / ⑤ rules / ⑥ skos）。
 // 锚点 {graph,element} 经此解析（⑦d）；cy 作用域从 IIFE 局部提升为全局注册。
@@ -428,12 +476,18 @@ const PENDING_STYLE = [
   {selector:"node.pending", style:{"border-width":3,"border-style":"dashed","border-color":"#f59e0b"}},
   {selector:"edge[?pending]", style:{"line-color":"#f59e0b","target-arrow-color":"#f59e0b","line-style":"dashed",width:2.4}}
 ];
+// IT-05 认知状态视觉编码：待裁量构件（待 G1/G2 裁定）黄底+虚框+半透明。
+// 与 D4 pending（编辑态黄虚框无 opacity）区分；置 PENDING 前，编辑/批注态边框可覆盖，opacity 独立合成。
+const CONFIDENCE_STYLE = [
+  {selector:"node[?unconfirmed]", style:{"background-color":"#fbbf24",
+    "border-style":"dashed","border-color":"#b45309","border-width":2,"opacity":0.6}}
+];
 function makeGraph(key, containerId, elements, style, layout){
   const el = document.getElementById(containerId);
   if(!el || typeof cytoscape === "undefined") return null;
   const cy = cytoscape({
     container: el, elements: elements,
-    style: style.concat(FLASH_STYLE, ANNOT_STYLE, PENDING_STYLE),
+    style: style.concat(CONFIDENCE_STYLE, FLASH_STYLE, ANNOT_STYLE, PENDING_STYLE),
     layout: layout, wheelSensitivity: 0.2, minZoom: 0.15, maxZoom: 3.5
   });
   GRAPHS[key] = cy;
@@ -460,26 +514,43 @@ function graphEmpty(boxId, msg){
 }
 
 // ---------- D4 草稿态（独立 localStorage，与意见零碰撞；⑦e）----------
-const D4_STORE_KEY = STORE_KEY + "-d4";
-const D4 = {mode:false, edits:[], session_id:"", base_sha:""};
+const D4 = {mode:false, edits:[], session_id:"", pendingPatchId:null, httpToken:0};
 function d4Load(){
   try{
     const s = JSON.parse(localStorage.getItem(D4_STORE_KEY) || "null");
-    if(s && Array.isArray(s.edits)){
-      D4.edits = s.edits; D4.session_id = s.session_id || ""; D4.base_sha = s.base_sha || "";
+    if(s && s.base_sha===TTL_SHA_FULL && Array.isArray(s.edits)){
+      // 页面刷新后无法确认上一请求是否完成，保留原编辑以同 patch_id 重试。
+      D4.edits=s.edits.map(e=>e.status==="sending"?{...e,status:"failed"}:e);
+      D4.session_id=s.session_id||"";
+      D4.pendingPatchId=s.pending_patch_id||null;
     }
   }catch(e){}
 }
 function d4Save(){
   try{
     localStorage.setItem(D4_STORE_KEY, JSON.stringify(
-      {session_id:D4.session_id, base_sha:D4.base_sha, edits:D4.edits}));
+      {session_id:D4.session_id, base_sha:TTL_SHA_FULL, edits:D4.edits,
+       pending_patch_id:D4.pendingPatchId}));
   }catch(e){ alert("D4 草稿存储失败（localStorage 配额？）："+e.message); }
 }
 function d4SessionId(){
-  const sha12 = (TTL_SHA_FULL || "").slice(0,12);
-  const run = (DATA.meta.run_dir || "").replace(/[^a-z0-9]/gi,"").slice(-16);
-  return "d4-" + run + "-" + sha12;
+  return "d4-" + sha256Text(STORE_KEY).slice(0,24);
+}
+function d4ImportLegacy(){
+  if(D4.edits.length){ alert("请先备份当前草稿，再在空会话中恢复。"); return; }
+  const oldKey="onto-review-opinions-"+(DATA.meta.run_dir||"").replace(/[^a-z0-9]/gi,"")+"-d4";
+  let old;
+  try{ old=JSON.parse(localStorage.getItem(oldKey)||"null"); }
+  catch(e){ alert("旧草稿无法读取。"); return; }
+  if(!old || !Array.isArray(old.edits)){ alert("未找到旧草稿。"); return; }
+  if(!TTL_SHA_FULL || old.base_sha!==TTL_SHA_FULL){ alert("旧草稿的完整基线与当前页不符。"); return; }
+  const staged=old.edits.filter(e=>e.status==="staged" && Array.isArray(e.ops));
+  if(!staged.length){ alert("旧草稿没有待导出编辑。"); return; }
+  const summary=staged.map(e=>e.target_id+" · "+e.kind+": "+String(e.before)+" → "+String(e.after)).join("\n");
+  if(!confirm("当前 run："+DATA.meta.run_dir+"\n基线："+TTL_SHA_FULL+
+              "\n旧记录缺少 run 标识。核对以下编辑确实来自此 run 后确认恢复。\n"+summary)) return;
+  D4.edits=staged; D4.session_id=d4SessionId(); D4.pendingPatchId=null;
+  d4Save(); d4RenderEditList(); d4RefreshBadges();
 }
 
 // ---------- 内容哈希（patch_id；与 self_test.d4_patch_id 逐字段对齐）----------
@@ -533,6 +604,11 @@ function sha256Hex(bytes){
   }
   return H.map(x=>x.toString(16).padStart(8,"0")).join("");
 }
+function sha256Text(text){ return sha256Hex(new TextEncoder().encode(text)); }
+const STORE_KEY="onto-review-v2:"+JSON.stringify([
+  DATA.meta.run_dir||"", TTL_SHA_FULL||sha256Text(canonicalJSON(DATA))
+]);
+const D4_STORE_KEY=STORE_KEY+":d4";
 function d4PatchId(baseShaFull, operations){
   const canon = canonicalJSON({baseline:baseShaFull, operations:operations});
   const bytes = new TextEncoder().encode(canon);
@@ -584,6 +660,28 @@ const esc = s => String(s==null?"":s).replace(/[&<>"]/g,
   ch => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[ch]));
 let opinions = [];
 try { opinions = JSON.parse(localStorage.getItem(STORE_KEY) || "[]"); } catch(e) {}
+
+(function renderProcessPermissions(){
+  const data=DATA.process_permissions||{};
+  const nodes=data.nodes||[], flows=data.flows||[], rules=data.permissions||[], policies=data.policies||[];
+  if(!nodes.length && !flows.length && !rules.length && !policies.length) return;
+  document.getElementById("sec-process-permissions").hidden=false;
+  document.getElementById("nav-process-permissions").hidden=false;
+  const ref=v=>'<span title="'+esc(v.id)+'">'+esc(v.label)+'</span>';
+  const list=items=>items.length?items.map(ref).join("、"):"—";
+  const table=(title, cols, rows)=>rows.length?'<h3>'+title+'</h3><table><thead><tr>'+
+    cols.map(c=>'<th>'+c+'</th>').join("")+'</tr></thead><tbody>'+
+    rows.map(r=>'<tr>'+r.map(c=>'<td>'+c+'</td>').join("")+'</tr>').join("")+'</tbody></table>':"";
+  const ruleKinds={Permission:"许可", Duty:"义务", Prohibition:"禁止"};
+  document.getElementById("process-permissions").innerHTML=
+    table("流程节点",["节点","类型","输入","输出","前提","效果"],nodes.map(n=>[
+      ref(n),esc(n.types.join("、")),list(n.input),list(n.output),list(n.precondition),list(n.effect)]))+
+    table("流程时序",["时序边","起点","终点"],flows.map(n=>[ref(n),list(n.source),list(n.target)]))+
+    (policies.length?'<p>权限策略 '+list(policies)+'</p>':"")+
+    table("权限规则",["规则","策略","权限","角色","动作","对象","授权方","条件"],rules.map(r=>[
+      ref(r),list(r.policies),esc(r.types.map(t=>ruleKinds[t]||t).join("、")),list(r.roles),list(r.actions),
+      list(r.targets),list(r.assigners),r.constraints.map(c=>[list(c.left),list(c.operator),list(c.right)].join(" ")).join("；")||"—"]));
+})();
 
 // 北京时间（专家本地时区可读）——
 // ts 仍存 ISO（机器消费），新增 ts_local 北京时间字符串（人读）；
@@ -684,6 +782,7 @@ function saveOpinion(){
     severity: sev,
   }, nowStamps());
   if(c.anchor && c.anchor.graph) rec.anchor = c.anchor;  // ⑦d 图锚点（可选，legacy 无）
+  if(c.evidence) rec.evidence = c.evidence;  // IT-08 快测证据（可选，仿 anchor；ingest 附录透传）
   const old = (editingIndex !== null && editingIndex < opinions.length
                && opinions[editingIndex].target === rec.target)
               ? opinions[editingIndex] : null;
@@ -810,6 +909,7 @@ function renderOpinions(){
       <small style="color:var(--muted)">${esc(o.ts_local || fmtBJ(o.ts))}（北京时间）</small>
       <div>${esc(o.opinion)}</div>
       ${o.suggest? `<div style="color:var(--muted)">建议：${esc(o.suggest)}</div>`:""}
+      ${o.evidence? `<div class="qt-evidence" style="margin-top:4px;padding:6px 8px;background:#f0fdf4;border:1px dashed #15803d;border-radius:6px;font-size:12px">⚡ 快测证据：<b>${esc(o.evidence.fires)}</b>（${esc(o.evidence.rule_id||"")} · ${esc(o.evidence.attribution_mode||"")}）${(o.evidence.contributed_triples||[]).length? " · 贡献 "+o.evidence.contributed_triples.length+" 三元组":""}</div>`:""}
       <div style="margin-top:4px">
         ${locateBtn}
         <button class="annot" onclick="editFromList(${i})">编辑</button>
@@ -820,6 +920,7 @@ function renderOpinions(){
 document.getElementById("export").onclick = function(){
   const st = nowStamps();
   const blob = new Blob([JSON.stringify({
+    schema_version: "1.1",
     export_date: st.ts, export_date_local: st.ts_local + "（北京时间）",
     run_dir: DATA.meta.run_dir, opinions: opinions,
     baseline: DATA.meta.sources,
@@ -835,7 +936,7 @@ document.getElementById("export").onclick = function(){
   const nodes = [], edges = [];
   DATA.classes.forEach(c=>{
     nodes.push({data:{id:"c:"+c.ttl.id, label:c.ttl.label||c.ttl.id,
-      kind:"class", derived:!!c.derived}});
+      kind:"class", derived:!!c.derived, unconfirmed:statusOf(c.ttl.id)}});
     c.ttl.superclasses.forEach(s=>{
       if(DATA.classes.some(x=>x.ttl.id===s))
         edges.push({data:{id:"e-sub-"+c.ttl.id+"-"+s, source:"c:"+c.ttl.id,
@@ -939,8 +1040,9 @@ document.getElementById("export").onclick = function(){
 
   // print 回退（继承层级 + 对象属性边表，信息不丢）
   setPrint("print-classes",
-    printTable("类继承（子类→父类）", ["类","父类"],
-      DATA.classes.map(c=>[c.ttl.label||c.ttl.id, c.ttl.superclasses.join("、")||"—"])) +
+    printTable("类继承（子类→父类）", ["类","父类","状态"],
+      DATA.classes.map(c=>[c.ttl.label||c.ttl.id, c.ttl.superclasses.join("、")||"—",
+        statusOf(c.ttl.id)?"待裁量":"—"])) +
     printTable("对象属性（域→值域）", ["属性","域","值域"],
       DATA.object_properties.filter(p=>p.ttl.domain&&p.ttl.range)
         .map(p=>[p.ttl.label||p.ttl.id, p.ttl.domain, p.ttl.range])));
@@ -1169,6 +1271,7 @@ function plainOf(p){
         ${showVariants?`<span class="tag" style="background:#fef3c7;color:#b45309">${vs.length} 个编译变体</span>`:""}
         <button class="annot" data-annot data-kind="rule" data-id="${esc(k)}"
           data-label="${esc(name)}" data-sub="规则">批注</button>
+        <button class="annot" data-quicktest="${esc(main.ttl.id)}" data-mdkey="${esc(k)}">快测</button>
       </div>
       ${nl?`<div class="nl">${esc(nl)}<span class="nl-src">（建模方案 §4 原文）</span></div>`:""}
       ${plainOf(main.plain)}
@@ -1224,10 +1327,10 @@ function plainOf(p){
   if(!HAS_SUPPLY){ graphEmpty("gbox-props","数据层未升级（schema 1.0）——属性图需 review extract 1.3.0+（supply）"); return; }
   const nodes=[], edges=[], seen={};
   function cls(id){ const nid="c:"+id; if(!seen[nid]){seen[nid]=1;
-    nodes.push({data:{id:nid,label:clsLabel(id),kind:"class"}});} return nid; }
+    nodes.push({data:{id:nid,label:clsLabel(id),kind:"class",unconfirmed:statusOf(id)}});} return nid; }
   DATA.object_properties.forEach(p=>{
     const t=p.ttl, pid=t.id, pn="p:"+pid;
-    nodes.push({data:{id:pn,label:t.label||pid,kind:"property",propKind:"object_property"}});
+    nodes.push({data:{id:pn,label:t.label||pid,kind:"property",propKind:"object_property",unconfirmed:statusOf(pid)}});
     if(t.domain && DATA.classes.some(c=>c.ttl.id===t.domain)){
       edges.push({data:{id:"e-dom-"+pid,source:cls(t.domain),target:pn,kind:"domain",
         label:"域",prop:pid,side:"domain"}});
@@ -1269,17 +1372,18 @@ function plainOf(p){
   cy.on("tap","node[kind='class']",ev=>showClassDetail(ev.target.id().replace(/^c:/,"")));
   cy.on("tap","edge",ev=>{ if(D4.mode && !ev.target.data().union) d4EdgeEdit(ev.target); });
   const rl=document.querySelector("[data-relayout='props']"); if(rl) rl.onclick=()=>relayout("props","LR");
-  setPrint("print-props", printTable("对象属性域值域",["属性","域","值域"],
+  setPrint("print-props", printTable("对象属性域值域",["属性","域","值域","状态"],
     DATA.object_properties.map(p=>[p.ttl.label||p.ttl.id,
       p.ttl.domain||(p.ttl.domain_union||[]).join(" ∪ ")||"—",
-      p.ttl.range||(p.ttl.range_union||[]).join(" ∪ ")||"—"])));
+      p.ttl.range||(p.ttl.range_union||[]).join(" ∪ ")||"—",
+      statusOf(p.ttl.id)?"待裁量":"—"])));
 })();
 
 // ---------- ④b 公理族约束图（TTL 构件 + md overlay）----------
 (function(){
   if(!HAS_SUPPLY || !DATA.axiom_graph){ graphEmpty("gbox-axioms","数据层未升级——公理图需 schema 1.1（supply.axiom_graph）"); return; }
   const ag=DATA.axiom_graph;
-  const nodes=ag.nodes.map(n=>({data:Object.assign({id:n.id,label:n.label,kind:n.kind},n)}));
+  const nodes=ag.nodes.map(n=>({data:Object.assign({id:n.id,label:n.label,kind:n.kind,unconfirmed:statusOf(n.id)},n)}));
   const edges=ag.edges.map((e,i)=>({data:{id:"ax-e-"+i,source:e.source,target:e.target,kind:e.kind,label:e.kind}}));
   const constraintStyle={"background-color":"#10b981","border-color":"#047857",shape:"roundrectangle",
     width:50,height:24,"text-valign":"center",color:"#fff","font-size":8,"text-wrap":"wrap","text-max-width":90};
@@ -1330,7 +1434,7 @@ function plainOf(p){
   const CIRC="①②③④⑤⑥⑦⑧⑨⑩";
   DATA.rules.forEach(r=>{
     const rid=r.ttl.id, am=r.atom_meta||{body:[],head:[]}, mdKey=r.md_key||rid;
-    add("r:"+rid,(r.md&&r.md["名称"])||r.ttl.label||rid,"hub",{mdKey:mdKey});
+    add("r:"+rid,(r.md&&r.md["名称"])||r.ttl.label||rid,"hub",{mdKey:mdKey,unconfirmed:statusOf(rid)});
     ["body","head"].forEach(side=>{
       const ttlAtoms=side==="body"?r.ttl.body_atoms:r.ttl.head_atoms;
       (am[side]||[]).forEach((entry,idx)=>{
@@ -1364,9 +1468,10 @@ function plainOf(p){
   cy.on("tap","node",ev=>{ const d=ev.target.data();
     if(d.kind==="body"||d.kind==="head") showAtomDetail(d.rule,d.mdKey,d.side,d.idx); });
   const rl=document.querySelector("[data-relayout='rules']"); if(rl) rl.onclick=()=>relayout("rules","LR");
-  setPrint("print-rules", printTable("规则流（body→head）",["规则","条件","结论"],
+  setPrint("print-rules", printTable("规则流（body→head）",["规则","条件","结论","状态"],
     DATA.rules.map(r=>[r.md_key||r.ttl.id,(r.ttl.body_atoms||[]).map(renderAtom).join(" ∧ "),
-      (r.ttl.head_atoms||[]).map(renderAtom).join(" ∧ ")])));
+      (r.ttl.head_atoms||[]).map(renderAtom).join(" ∧ "),
+      statusOf(r.ttl.id)?"待裁量":"—"])));
 })();
 
 // ---------- ⑥b SKOS 概念层级图（多父）----------
@@ -1374,11 +1479,11 @@ function plainOf(p){
   if(!HAS_SUPPLY){ graphEmpty("gbox-skos","数据层未升级——SKOS 图需 schema 1.1（supply.broader_list）"); return; }
   const nodes=[], edges=[], seen={};
   DATA.skos.forEach(c=>{ const nid="s:"+c.id; seen[nid]=1;
-    nodes.push({data:{id:nid,label:c.prefLabel||c.id,kind:"concept",missing:!!c.definition_missing}}); });
+    nodes.push({data:{id:nid,label:c.prefLabel||c.id,kind:"concept",missing:!!c.definition_missing,unconfirmed:statusOf(c.id)}}); });
   DATA.skos.forEach(c=>{
     (c.broader_list||[]).forEach(p=>{
       const pn="s:"+p;
-      if(!seen[pn]){ seen[pn]=1; nodes.push({data:{id:pn,label:p,kind:"concept",missing:true}}); }
+      if(!seen[pn]){ seen[pn]=1; nodes.push({data:{id:pn,label:p,kind:"concept",missing:true,unconfirmed:statusOf(p)}}); }
       edges.push({data:{id:"e-br-"+c.id+"-"+p,source:"s:"+c.id,target:pn,kind:"broader",label:"↑"}});
     });
   });
@@ -1393,8 +1498,9 @@ function plainOf(p){
   if(!cy) return;
   cy.on("tap","node",ev=>showSkosDetail(ev.target.id().replace(/^s:/,"")));
   const rl=document.querySelector("[data-relayout='skos']"); if(rl) rl.onclick=()=>relayout("skos","TB");
-  setPrint("print-skos", printTable("SKOS 层级（child→parent）",["概念","上位"],
-    DATA.skos.map(c=>[c.prefLabel||c.id,(c.broader_list||[]).join("、")||"—"])));
+  setPrint("print-skos", printTable("SKOS 层级（child→parent）",["概念","上位","状态"],
+    DATA.skos.map(c=>[c.prefLabel||c.id,(c.broader_list||[]).join("、")||"—",
+      statusOf(c.id)?"待裁量":"—"])));
 })();
 
 // ---------- 图节点详情侧面板（③c/④b/⑤c/⑥b tap 入口）----------
@@ -1486,7 +1592,8 @@ function showAtomDetail(rid, mdKey, side, idx){
     html+='</table></div>';
   }
   html+='<div style="margin-top:10px"><button class="primary" data-annot data-kind="rule" data-id="'+esc(mdKey)+
-    '" data-label="'+esc((r.md&&r.md["名称"])||mdKey)+'" data-sub="规则 '+esc(entry.atom_id)+'" data-anchor-graph="rules" data-anchor-element="a:'+esc(entry.atom_id)+'">批注此规则</button></div>';
+    '" data-label="'+esc((r.md&&r.md["名称"])||mdKey)+'" data-sub="规则 '+esc(entry.atom_id)+'" data-anchor-graph="rules" data-anchor-element="a:'+esc(entry.atom_id)+'">批注此规则</button> '+
+    '<button class="annot" data-quicktest="'+esc(rid)+'" data-mdkey="'+esc(mdKey)+'">快测此规则</button></div>';
   html+='<p class="hint" style="padding-left:0">规则级批注（id=md_key 业务规则级）；anchor 定位到 atom。规则编辑（L3）defer 中期——MAJOR 须 golden 守护。</p>';
   document.getElementById("side-body").innerHTML=html;
   document.getElementById("side").classList.add("open");
@@ -1525,7 +1632,6 @@ function d4Ancestors(cid){
 // 中央 staging：edit_id 序号 + before/after + 映射 ops（导出按 staged 顺序 flatMap，确定性）
 function d4Stage(kind, targetKind, targetId, before, after, ops){
   if(!D4.session_id) D4.session_id=d4SessionId();
-  D4.base_sha=TTL_SHA_FULL;
   const st=nowStamps();
   D4.edits.push({edit_id:"e"+(D4.edits.length+1), kind:kind, target_kind:targetKind,
     target_id:targetId, target_iri:d4Iri(targetKind,targetId), before:before, after:after,
@@ -1699,16 +1805,24 @@ function d4SetMode(on){
   closeSide();  // 关侧面板避 stale（重 tap 构件渲染 D4 入口）
   if(D4.mode) d4RenderEditList();
 }
+function d4Pending(edit){ return ["staged","failed","sending"].includes(edit.status); }
+function d4StatusLabel(status){
+  return {staged:"待发送", sending:"已发待确认", failed:"发送失败，可重试",
+          confirmed:"报告已确认", exported:"已导出"}[status]||status;
+}
+function d4RefreshEdits(){
+  d4Save(); d4RenderEditList(); d4RefreshBadges();
+}
 function d4RenderEditList(){
-  const staged=D4.edits.filter(e=>e.status==="staged");
+  const staged=D4.edits.filter(d4Pending);
   ["d4-count","d4-staged-count"].forEach(id=>{ const el=document.getElementById(id); if(el) el.textContent=staged.length; });
   const box=document.getElementById("d4-edit-list"); if(!box) return;
   if(!D4.edits.length){ box.innerHTML='<p class="empty">暂无编辑——开启编辑模式后在①区拖类节点改继承、③区点属性边改域值域、侧面板改 label/comment/受控值。</p>'; return; }
   box.innerHTML=D4.edits.map((e,i)=>{
-    const locked=e.status==="exported";
+    const locked=e.status==="sending" || !d4Pending(e);
     return '<div class="d4-edit-item'+(locked?" exported":"")+'">'+
       '<b>'+esc(e.kind)+'</b> '+esc(e.target_kind)+':'+esc(e.target_id)+
-      ' <span class="d4-badge">'+esc(e.status)+'</span>'+
+      ' <span class="d4-badge">'+esc(d4StatusLabel(e.status))+'</span>'+
       '<div style="font-size:12px;color:var(--muted)">'+esc(String(e.before))+' → '+esc(String(e.after))+'</div>'+
       '<small style="color:var(--muted)">'+esc(e.ts_local||"")+'</small>'+
       (locked?'':' <button class="annot" data-d4-revoke="'+i+'">撤销</button>')+'</div>';
@@ -1716,7 +1830,7 @@ function d4RenderEditList(){
 }
 function d4RefreshBadges(){
   Object.keys(GRAPHS).forEach(k=>{ const cy=GRAPHS[k]; if(cy) cy.nodes().removeClass("pending"); });
-  D4.edits.filter(e=>e.status==="staged").forEach(e=>{
+  D4.edits.filter(d4Pending).forEach(e=>{
     const prefix={class:"c:",object_property:"p:",data_property:"p:"}[e.target_kind]||"";
     if(!prefix) return;
     Object.keys(GRAPHS).forEach(gk=>{ const cy=GRAPHS[gk]; if(!cy) return;
@@ -1727,7 +1841,9 @@ function d4RefreshBadges(){
 
 // ---------- ⑦e patch 导出（内容哈希 patch_id + Blob，复用 export 先例）----------
 function d4Export(){
-  const staged=D4.edits.filter(e=>e.status==="staged");
+  if(D4.edits.some(e=>e.status==="sending")){ alert("当前补丁正在校验"); return; }
+  const failed=D4.edits.filter(e=>e.status==="failed");
+  const staged=failed.length?failed:D4.edits.filter(e=>e.status==="staged");
   if(!staged.length){ alert("无待导出编辑"); return; }
   if(!TTL_SHA_FULL || TTL_SHA_FULL.length!==64){
     alert("基线 sha256_full 缺失/非 64 位——请重跑 review extract 1.3.0+（schema 1.1）"); return; }
@@ -1736,32 +1852,78 @@ function d4Export(){
   const patch={
     schema_version:"1.0",
     patch_id:d4PatchId(TTL_SHA_FULL, operations),
-    baseline:{path:"ontology.ttl", sha256:TTL_SHA_FULL},
+    baseline:{path:TTL_PATH, sha256:TTL_SHA_FULL},
     source:{channel:"d4", ref:D4.session_id||d4SessionId()},
     base_version:SUPPLY_META.ontology_version||null,
     bump:"auto",
     operations:operations
   };
+  if(D4_TRANSPORT.mode==="http" && !D4_TRANSPORT.endpoint){
+    alert("集成模式需配置后端 R2 API endpoint"); return;
+  }
+  D4.pendingPatchId=patch.patch_id;
+  document.getElementById("d4-report-view").textContent="等待 "+patch.patch_id+" 的引擎报告。";
+  if(D4_TRANSPORT.mode==="http"){
+    return d4ValidateHttp(patch, staged);
+  }
   const blob=new Blob([JSON.stringify(patch,null,2)],{type:"application/json"});
   const a=document.createElement("a");
   a.href=URL.createObjectURL(blob); a.download="d4-patch.json"; a.click();
-  D4.edits.forEach(e=>{ if(e.status==="staged") e.status="exported"; });
-  d4Save(); d4RenderEditList(); d4RefreshBadges();
+  staged.forEach(e=>{ e.status="exported"; });
+  d4RefreshEdits();
   alert("已导出 d4-patch.json（"+operations.length+" 操作，patch_id="+patch.patch_id+"）。\n"+
     "编排器跑 R2 CLI 校验后，用「patch-report 回读」检视。draft 非权威，晋升走入口 (c)。\n"+
     "真实载体 patch 含字面量值——不出本地（同意见分级）。");
 }
 function d4ClearStaged(){
   if(!confirm("撤销全部待导出编辑？（已导出锁定项保留）")) return;
-  D4.edits=D4.edits.filter(e=>e.status==="exported");
+  D4.edits=D4.edits.filter(e=>e.status!=="staged" && e.status!=="failed");
   d4Save(); d4RenderEditList(); d4RefreshBadges();
 }
 function d4NewSession(){
   if(!confirm("开新会话？清空全部草稿（含已导出锁定项）。基线刷新后重新编辑。")) return;
-  D4.edits=[]; D4.session_id=d4SessionId(); D4.base_sha=TTL_SHA_FULL;
+  D4.edits=[]; D4.session_id=d4SessionId(); D4.pendingPatchId=null; D4.httpToken++;
+  document.getElementById("d4-report-view").textContent="";
   d4Save(); d4RenderEditList(); d4RefreshBadges();
 }
 
+// ---------- ⑦e report 渲染（共享：文件回读 / D4-乙 HTTP 集成态共用）----------
+function renderPatchReport(rep, box){
+  const verdict=rep.verdict||"?", released=verdict==="released";
+  const j=x=>typeof x==="string"?x:JSON.stringify(x);
+  let h='<div class="d4-report '+(released?"released":"blocked")+'">';
+  h+='<h4>verdict：'+esc(verdict)+(released?" ✓（exit 0 released）":" ✗（exit 1 blocked / exit 2 输入错）")+'</h4>';
+  const v=rep.version||{};
+  h+='<div>版本：'+esc(v.base||"?")+' → '+esc(v.new||"?")+' <span class="d4-badge">'+esc(v.bump_applied||"?")+'</span>'+
+    (v.rule_touched?' <b style="color:var(--sev-high)">rule_touched（MAJOR 须 golden 守护）</b>':'')+'</div>';
+  const diff=rep.diff||{};
+  if(diff.named_summary) h+='<div>变更：'+esc(j(diff.named_summary))+'</div>';
+  if(diff.added_n!=null) h+='<div>三元组 +'+esc(diff.added_n)+' / −'+esc(diff.removed_n)+'</div>';
+  const br=rep.blocked_reasons||[];
+  if(br.length) h+='<div class="fam">blocked_reasons（修复指引）</div><ul>'+br.map(x=>'<li>'+esc(j(x))+' → 修编辑或转入口 (c)</li>').join("")+'</ul>';
+  const val=(rep.validation||{}).l1_l2||{};
+  if((val.new_errors||[]).length) h+='<div class="fam">L1/L2 新增 error</div><ul>'+val.new_errors.map(x=>'<li>'+esc(j(x))+'</li>').join("")+'</ul>';
+  const reg=rep.regression||{};
+  if(reg.verdict) h+='<div>回归：'+esc(reg.verdict)+((reg.newly_failed||[]).length?' <b style="color:var(--sev-high)">newly_failed: '+esc(reg.newly_failed.join(", "))+'（业务语义须复核）</b>':'')+'</div>';
+  const zw=rep.zero_writeback||{};
+  if(zw.assert_ok!=null) h+='<div>零回写断言：'+(zw.assert_ok?"✓":"✗")+'</div>';
+  const ec=rep.entry_c||{};
+  h+='<div class="d4-pending">entry_c：'+esc(ec.status||"pending_audit")+'（draft 非权威，晋升走入口 (c) S4 审计→G2/G3→人工）</div>';
+  h+='</div>';
+  box.innerHTML=h;
+}
+function d4ShowReport(rep, box){
+  if(TTL_SHA_FULL && D4.pendingPatchId && rep.patch_id===D4.pendingPatchId &&
+     rep.baseline && rep.baseline.sha256===TTL_SHA_FULL && rep.source &&
+     rep.source.channel==="d4" && rep.source.ref===D4.session_id){
+    renderPatchReport(rep, box);
+    return true;
+  }
+  box.innerHTML='<div class="d4-report blocked"><h4>报告未与当前补丁和基线匹配</h4>'+
+    '<p>当前补丁：'+esc(D4.pendingPatchId||"尚未导出")+'</p>'+
+    '<details><summary>只读预览原始报告</summary><pre>'+esc(JSON.stringify(rep,null,2))+'</pre></details></div>';
+  return false;
+}
 // ---------- ⑦e report 回读（FileReader 离线检视，不上传）----------
 function d4ReadReport(file){
   const reader=new FileReader();
@@ -1769,7 +1931,8 @@ function d4ReadReport(file){
     let rep; try{ rep=JSON.parse(reader.result); }catch(e){ alert("report JSON 解析失败："+e.message); return; }
     const box=document.getElementById("d4-report-view"); if(!box) return;
     // 文件类型守卫：报告（有 verdict）→渲染；补丁（operations+patch_id 无 verdict）→预览+CLI 指引；其余→无法识别
-    if(typeof rep.verdict!=="string"){
+    if(!rep || !["released","blocked"].includes(rep.verdict)){
+      if(!rep || typeof rep!=="object"){ box.textContent="无法识别的报告 JSON。"; return; }
       const bns=(DATA.supply_meta&&DATA.supply_meta.base_ns)||"";
       const short=t=>typeof t==="string"?(t.indexOf(bns)===0?t.slice(bns.length):t):t;
       const lv=x=>(x&&typeof x==="object")?(x.value!=null?x.value:JSON.stringify(x)):x;
@@ -1787,38 +1950,226 @@ function d4ReadReport(file){
         p+='<div class="fam">你的补丁 '+esc(rep.patch_id)+' 含 '+rep.operations.length+' 条操作：</div><ul>';
         p+=rep.operations.map(o=>'<li>'+esc(opDesc(o))+'</li>').join("")+'</ul>';
         p+='<div class="fam">下一步（浏览器不跑 CLI · 路径甲）——交编排器机械校验产报告：</div>';
-        p+='<pre>ontology_cli.py model patch &lt;run&gt;/ontology.ttl d4-patch.json --golden &lt;run&gt;/golden-cases.json --output-draft &lt;工作区&gt;/draft.ttl --report &lt;工作区&gt;/patch-report.json</pre>';
+        p+='<pre>ontology_cli.py model patch &lt;当前本体 TTL&gt; d4-patch.json --golden &lt;run&gt;/golden-cases.json --output-draft &lt;工作区&gt;/draft.ttl --report &lt;工作区&gt;/patch-report.json</pre>';
         p+='<div class="d4-pending">跑完后在此选 <b>patch-report.json</b> → 看 verdict/bump/回归/零回写（完整序列见下方「编排器序列」）。draft 非权威，晋升走入口 (c)。</div></div>';
         box.innerHTML=p; return;
       }
       box.innerHTML='<div class="d4-report blocked"><h4>⚠ 无法识别的 JSON</h4><div>既不是引擎报告（缺 verdict）也不是导出补丁（缺 operations/patch_id）。请选 R2 CLI 产出的 <b>patch-report.json</b>。</div></div>';
       return;
     }
-    const verdict=rep.verdict||"?", released=verdict==="released";
-    const j=x=>typeof x==="string"?x:JSON.stringify(x);
-    let h='<div class="d4-report '+(released?"released":"blocked")+'">';
-    h+='<h4>verdict：'+esc(verdict)+(released?" ✓（exit 0 released）":" ✗（exit 1 blocked / exit 2 输入错）")+'</h4>';
-    const v=rep.version||{};
-    h+='<div>版本：'+esc(v.base||"?")+' → '+esc(v.new||"?")+' <span class="d4-badge">'+esc(v.bump_applied||"?")+'</span>'+
-      (v.rule_touched?' <b style="color:var(--sev-high)">rule_touched（MAJOR 须 golden 守护）</b>':'')+'</div>';
-    const diff=rep.diff||{};
-    if(diff.named_summary) h+='<div>变更：'+esc(j(diff.named_summary))+'</div>';
-    if(diff.added_n!=null) h+='<div>三元组 +'+esc(diff.added_n)+' / −'+esc(diff.removed_n)+'</div>';
-    const br=rep.blocked_reasons||[];
-    if(br.length) h+='<div class="fam">blocked_reasons（修复指引）</div><ul>'+br.map(x=>'<li>'+esc(j(x))+' → 修编辑或转入口 (c)</li>').join("")+'</ul>';
-    const val=(rep.validation||{}).l1_l2||{};
-    if((val.new_errors||[]).length) h+='<div class="fam">L1/L2 新增 error</div><ul>'+val.new_errors.map(x=>'<li>'+esc(j(x))+'</li>').join("")+'</ul>';
-    const reg=rep.regression||{};
-    if(reg.verdict) h+='<div>回归：'+esc(reg.verdict)+((reg.newly_failed||[]).length?' <b style="color:var(--sev-high)">newly_failed: '+esc(reg.newly_failed.join(", "))+'（业务语义须复核）</b>':'')+'</div>';
-    const zw=rep.zero_writeback||{};
-    if(zw.assert_ok!=null) h+='<div>零回写断言：'+(zw.assert_ok?"✓":"✗")+'</div>';
-    const ec=rep.entry_c||{};
-    h+='<div class="d4-pending">entry_c：'+esc(ec.status||"pending_audit")+'（draft 非权威，晋升走入口 (c) S4 审计→G2/G3→人工）</div>';
-    h+='</div>';
-    box.innerHTML=h;
+    d4ShowReport(rep, box);
   };
   reader.readAsText(file);
 }
+
+// ---------- D4-乙 校验适配器（C 方案：传输无关；独立态文件路径甲 / 集成态 HTTP 后端 R2 API）----------
+// 独立态默认 file（单文件零依赖离线铁律不动，无网络调用）；集成态 opt-in http（浏览器仍不跑 CLI，
+// 后端跑完整 R2 含 Java 回归 → 专家不离页全校验）。禁 pyodide/WASM/CDN 不变；fetch 仅指向显式配置的后端。
+const D4_TRANSPORT={mode:"file", endpoint:""};
+function d4TransportLoad(){
+  try{ const s=JSON.parse(localStorage.getItem(D4_STORE_KEY+"-transport")||"null");
+    if(s){ D4_TRANSPORT.mode=(s.mode==="http")?"http":"file"; D4_TRANSPORT.endpoint=s.endpoint||""; } }catch(e){}
+}
+function d4TransportSave(){ localStorage.setItem(D4_STORE_KEY+"-transport", JSON.stringify(D4_TRANSPORT)); }
+function d4BuildRequest(patch){
+  return {channel:"d4", run_id:DATA.meta.run_dir, baseline_sha256:TTL_SHA_FULL,
+          patch:patch, mode:"full", regression_full:true};
+}
+function d4ValidateHttp(patch, edits=[]){
+  const box=document.getElementById("d4-report-view"); if(!box) return;
+  if(!D4_TRANSPORT.endpoint){ alert("集成模式需配置后端 R2 API endpoint"); return; }
+  const token=++D4.httpToken;
+  const current=()=>token===D4.httpToken && patch.patch_id===D4.pendingPatchId;
+  const endpoint=D4_TRANSPORT.endpoint.replace(/\/+$/,"")+"/r2/validate";
+  edits.forEach(e=>{e.status="sending";});
+  d4RefreshEdits();
+  box.innerHTML='<div class="d4-report"><h4>⏳ 后端 R2 校验中…</h4><div>'+esc(endpoint)+'</div></div>';
+  const update=status=>{
+    edits.forEach(e=>{e.status=status;});
+    d4RefreshEdits();
+  };
+  return Promise.resolve().then(()=>fetch(endpoint,{
+    method:"POST", headers:{"Content-Type":"application/json"},
+    body:JSON.stringify(d4BuildRequest(patch))
+  })).then(r=>{ if(!r.ok) throw new Error("HTTP "+r.status); return r.json(); })
+    .then(rep=>{
+      if(!current()) return;
+      if(!rep || !["released","blocked"].includes(rep.verdict)) throw new Error("响应缺有效 verdict");
+      update(d4ShowReport(rep, box)?"confirmed":"failed");
+    })
+    .catch(e=>{
+      if(!current()) return;
+      update("failed");
+      box.innerHTML='<div class="d4-report blocked"><h4>⚠ 后端校验失败</h4><div>'+esc(e.message)+
+        '。编辑已保留，可重试或切回文件模式导出。</div></div>';
+    });
+}
+d4TransportLoad();
+(function(){
+  const m=document.getElementById("d4-transport-mode"), ep=document.getElementById("d4-transport-endpoint");
+  if(m){ m.value=D4_TRANSPORT.mode; m.onchange=function(){ D4_TRANSPORT.mode=this.value; d4TransportSave(); }; }
+  if(ep){ ep.value=D4_TRANSPORT.endpoint; ep.onchange=function(){ D4_TRANSPORT.endpoint=this.value.trim(); d4TransportSave(); }; }
+})();
+
+// ---------- IT-08 规则快测（⑤区联动，D4 路径甲：页面产请求→外接 CLI→回读→证据挂意见）----------
+const QT = {rule:null, mdKey:null, result:null, pending:null, readToken:0};
+function qtResetResult(){
+  QT.result=null; QT.pending=null; QT.readToken++;
+  document.getElementById("qt-result-view").innerHTML="";
+  document.getElementById("qt-attach").style.display="none";
+}
+function qtTemplate(rule){
+  // body 实参→最小实例骨架（变量→个体；ClassAtom→classes；关系原子→relations + domain/range 预填类；
+  // 数据属性字面量→facts）。专家须补全 classes/值（CI E03/E04/E07）；derived 类禁断言。
+  const body=rule.ttl.body_atoms||[];
+  const varMap={}, inds={}, rels=[];
+  function indFor(v){
+    if(!varMap[v]){ const nm="ind"+String(v).replace(/^\?/,"").replace(/^v[A-Za-z0-9]+_/,"_");
+      varMap[v]=nm; inds[nm]={name:nm,classes:[],facts:{}}; }
+    return varMap[v];
+  }
+  body.forEach(a=>{
+    const args=a.arguments||[];
+    if(a.atom_type==="ClassAtom"){ const nm=indFor(args[0]);
+      if(inds[nm].classes.indexOf(a.predicate)<0) inds[nm].classes.push(a.predicate); }
+    else if(a.atom_type==="IndividualPropertyAtom"){ const from=indFor(args[0]),to=indFor(args[1]);
+      rels.push({prop:a.predicate,from:from,to:to});
+      const op=DATA.object_properties.find(p=>p.ttl.id===a.predicate);
+      if(op&&op.ttl){
+        if(op.ttl.range&&DATA.classes.some(c=>c.ttl.id===op.ttl.range)&&!inds[to].classes.length) inds[to].classes.push(op.ttl.range);
+        if(op.ttl.domain&&DATA.classes.some(c=>c.ttl.id===op.ttl.domain)&&!inds[from].classes.length) inds[from].classes.push(op.ttl.domain); } }
+    else if(a.atom_type==="DatavaluedPropertyAtom"){ const nm=indFor(args[0]); const lit=args[1];
+      if(lit!=null&&!String(lit).startsWith("?")) inds[nm].facts[a.predicate]=lit; }
+  });
+  return {scenario:"规则 "+(rule.md_key||rule.ttl.id)+" 快测（虚构最小实例，专家补全 classes/值）",
+    query:"该规则对这些个体 fires 吗", individuals:Object.values(inds), relations:rels};
+}
+function qtOpen(ruleId, mdKey){
+  if(!HAS_SUPPLY){ alert("数据层未升级（schema 1.1）——快测需 review extract 1.3.0+"); return; }
+  const rule=DATA.rules.find(x=>x.ttl.id===ruleId);
+  if(!rule){ alert("规则不存在："+ruleId); return; }
+  QT.rule=rule; QT.mdKey=mdKey||rule.md_key||ruleId; qtResetResult();
+  document.getElementById("qt-rule-info").innerHTML="<b>"+esc(QT.mdKey)+"</b>（"+esc(ruleId)+"）"+
+    " · head："+esc((rule.ttl.head_atoms||[]).map(renderAtom).join("、")||"—");
+  document.getElementById("qt-instance").value=JSON.stringify(qtTemplate(rule),null,2);
+  document.getElementById("qt-cli").textContent=
+    "ontology_cli.py simulate quick-test --request qt-request.json \\\n"+
+    "    --ttl '" + ("<run>/"+TTL_PATH).replace(/'/g, () => "'\\''") + "' --json-output qt-result.json";
+  jumpTo("sec-quicktest");
+}
+function qtExport(){
+  if(!QT.rule){ alert("先从⑤区点「快测」选规则"); return; }
+  if(!DATA.meta.run_dir){ alert("缺少 run 标识，请重新生成审阅页。"); return; }
+  if(!TTL_SHA_FULL||TTL_SHA_FULL.length!==64){ alert("基线 sha256_full 缺失——重跑 review extract 1.3.0+（schema 1.1）"); return; }
+  let inst; try{ inst=JSON.parse(document.getElementById("qt-instance").value); }
+  catch(e){ alert("实例 JSON 解析失败："+e.message); return; }
+  if(!inst || typeof inst!=="object" || Array.isArray(inst)){ alert("实例须为 JSON 对象。"); return; }
+  const req=qtBuildRequest(inst);
+  qtResetResult();
+  QT.pending=req;
+  const blob=new Blob([JSON.stringify(req,null,2)],{type:"application/json"});
+  const a=document.createElement("a"); a.href=URL.createObjectURL(blob);
+  a.download="qt-request.json"; a.click();
+  alert("已导出 qt-request.json（request_id="+req.request_id+"）。\n"+
+    "将请求文件直接交给下方 CLI（浏览器不跑 Java/Pellet）。\n"+
+    "产 qt-result.json 后在此回读。真实载体请求含个体名/字面量——不出本地（同意见分级）。");
+}
+function qtBuildRequest(instance){
+  const run=DATA.meta.run_dir, rule=QT.rule.ttl.id;
+  const instanceJson=canonicalJSON(instance);
+  const instanceSha=sha256Text(instanceJson);
+  const identity=JSON.stringify([run,TTL_SHA_FULL,rule,QT.mdKey,instanceSha]);
+  return {schema_version:"1.1", channel:"quick-test", request_id:"QT-"+sha256Text(identity),
+    run_id:run, rule_id:rule, md_key:QT.mdKey, baseline:{path:TTL_PATH,sha256:TTL_SHA_FULL},
+    instance_json:instanceJson, instance_sha256:instanceSha};
+}
+function qtResultMatches(result){
+  const pending=QT.pending;
+  if(!result || !pending || !QT.rule || result.schema_version!=="1.1") return false;
+  let current;
+  try{ current=qtBuildRequest(JSON.parse(document.getElementById("qt-instance").value)); }
+  catch(e){ return false; }
+  return pending.request_id===current.request_id && result.request_id===pending.request_id &&
+    result.run_id===pending.run_id && result.rule_id===pending.rule_id && result.md_key===pending.md_key &&
+    result.baseline_sha256===TTL_SHA_FULL && result.instance_sha256===pending.instance_sha256;
+}
+function qtCanAttach(result){
+  return qtResultMatches(result) && !result.engine_error && !result.inconsistent &&
+    result.consistency==="consistent" &&
+    !(result.comparison_errors||[]).length;
+}
+function qtReadResult(file){
+  const token=++QT.readToken;
+  QT.result=null;
+  document.getElementById("qt-attach").style.display="none";
+  const reader=new FileReader();
+  reader.onload=function(){
+    if(token!==QT.readToken) return;
+    let res; try{ res=JSON.parse(reader.result); }catch(e){ alert("JSON 解析失败："+e.message); return; }
+    const box=document.getElementById("qt-result-view");
+    // 文件类型守卫：结果（有 fires）→渲染；请求（request_id+instance 无 fires）→预览+CLI 指引；其余→无法识别
+    if(!res || typeof res.fires!=="string"){
+      if(res && res.request_id&&(res.instance_json||res.instance)){
+        box.innerHTML='<div class="d4-report blocked"><h4>⚠ 这是导出的请求 qt-request.json，不是快测结果</h4>'+
+          '<div>回读区只读 quick_test CLI 产出的 <b>qt-result.json</b>（含 fires/contributed_triples）。</div>'+
+          '<div class="fam">下一步（浏览器不跑 CLI · 路径甲）：</div><pre>'+esc(document.getElementById("qt-cli").textContent)+'</pre>'+
+          '<div class="d4-pending">跑完后选 qt-result.json 回读。</div></div>';
+      } else {
+        box.innerHTML='<div class="d4-report blocked"><h4>⚠ 无法识别的 JSON</h4><div>既不是快测结果（缺 fires）也不是请求（缺 request_id/instance）。请选 quick_test 产出的 <b>qt-result.json</b>。</div></div>';
+      }
+      document.getElementById("qt-attach").style.display="none"; QT.result=null; return;
+    }
+    if(res.fires==="fires-redundant"){
+      res.fires="head-present-unattributed";
+      res.verdict_basis="旧版结果观测到同类结论，目标规则的贡献和前提匹配尚未确认。";
+    }
+    if(!qtResultMatches(res)){
+      box.innerHTML='<div class="d4-report blocked"><h4>结果未与当前快测请求匹配</h4>'+
+        '<p>核对当前 run、规则、完整基线和实例后，从本页导出请求并用 CLI 生成对应结果。</p>'+
+        '<details><summary>只读预览结果</summary><pre>'+esc(JSON.stringify(res,null,2))+'</pre></details></div>';
+      return;
+    }
+    QT.result=res;
+    const fc=res.fires==="fires"?"#15803d":res.fires==="not-fires"?"#64748b":"#b45309";
+    let h='<div class="d4-report '+(res.fires==="fires"?"released":"blocked")+'">';
+    h+='<h4>fires：<span style="color:'+fc+'">'+esc(res.fires)+'</span> <small>（'+esc(res.attribution_mode||"")+'）</small></h4>';
+    h+='<div>'+esc(res.verdict_basis||"")+'</div>';
+    const ct=res.contributed_triples||[];
+    if(ct.length) h+='<div class="fam">贡献三元组（'+ct.length+'）</div><ul>'+ct.map(t=>'<li>'+esc(t.subject+" "+t.predicate+" "+t.object)+'</li>').join("")+'</ul>';
+    if(res.limit_14_suspect&&res.limit_14_suspect.suspect) h+='<div class="d4-pending">⚠ 限制⑭形态嫌疑（孤立单规则失灵风险）——undetermined 非「规则不成立」。</div>';
+    if(res.double_run_consistent!=null) h+='<div>隔离双跑确定性：'+(res.double_run_consistent?"一致":"不一致")+'</div>';
+    if((res.sufficiency_hints||[]).length) h+='<div class="fam">充分性提示</div><ul>'+res.sufficiency_hints.map(x=>'<li>'+esc(x)+'</li>').join("")+'</ul>';
+    if(res.engine_error) h+='<div class="d4-pending">⚠ 引擎失败：'+esc(res.engine_error)+'</div>';
+    const attachable=qtCanAttach(res);
+    h+=attachable
+      ? '<div class="d4-pending">点「附证据到意见」保存本次判定（导出后 ingest 附录透传）。</div>'
+      : '<div class="d4-pending">本次执行未形成有效快测证据。</div>';
+    box.innerHTML=h+'</div>';
+    document.getElementById("qt-attach").style.display=attachable?"":"none";
+  };
+  reader.readAsText(file);
+}
+function qtAttachEvidence(){
+  if(!QT.result||!QT.rule){ alert("先回读快测结果"); return; }
+  if(!qtCanAttach(QT.result)){ alert("本次执行未形成有效快测证据"); return; }
+  const r=QT.result;
+  const evidence={run_id:r.run_id, rule_id:r.rule_id, md_key:r.md_key,
+    individuals:r.individuals||[], fires:r.fires,
+    contributed_triples:(r.contributed_triples||[]).map(t=>({subject:t.subject,predicate:t.predicate,object:t.object})),
+    attribution_mode:r.attribution_mode, request_id:r.request_id,
+    baseline_sha:r.baseline_sha, baseline_sha256:r.baseline_sha256,
+    instance_sha256:r.instance_sha256, ts:nowStamps().ts};
+  openModal("rule", QT.mdKey, (QT.rule.md&&QT.rule.md["名称"])||QT.mdKey, "规则快测证据");
+  window._m_ctx.evidence=evidence;  // saveOpinion 仿 anchor 挂可选字段
+}
+document.addEventListener("click", e=>{
+  const qt=e.target.closest("[data-quicktest]");
+  if(qt){ qtOpen(qt.dataset.quicktest, qt.dataset.mdkey); return; }
+});
+document.getElementById("qt-export").onclick=qtExport;
+document.getElementById("qt-instance").oninput=qtResetResult;
+document.getElementById("qt-attach").onclick=qtAttachEvidence;
+document.getElementById("qt-result-file").onchange=function(){ if(this.files[0]) qtReadResult(this.files[0]); this.value=""; };
 
 // ---------- D4 动作事件委托（data-d4-*，与批注委托并行）----------
 document.addEventListener("click", e=>{
@@ -1837,14 +2188,15 @@ document.addEventListener("click", e=>{
     else alert("请选择新类"); return; }
   const rv=e.target.closest("[data-d4-revoke]");
   if(rv){ const i=parseInt(rv.dataset.d4Revoke,10);
-    if(D4.edits[i] && D4.edits[i].status==="staged"){
+    if(D4.edits[i] && ["staged","failed"].includes(D4.edits[i].status)){
       D4.edits.splice(i,1); d4Save(); d4RenderEditList(); d4RefreshBadges(); } return; }
 });
 
 // ---------- D4 init（草稿加载 + toggle 启用 + 基线漂移守卫 + 抽屉接线）----------
 (function(){
   d4Load();
-  const storedSha=D4.base_sha;
+  const ttlPath=document.getElementById("d4-ttl-path");
+  if(ttlPath) ttlPath.textContent=TTL_PATH;
   const btn=document.getElementById("d4-toggle");
   if(!HAS_SUPPLY){
     if(btn){ btn.disabled=true; btn.title="数据层未升级（schema 1.0）——请重跑 review extract 1.3.0+（supply）"; }
@@ -1852,16 +2204,12 @@ document.addEventListener("click", e=>{
   }
   if(btn){ btn.disabled=false; btn.onclick=()=>d4SetMode(!D4.mode); }
   if(!D4.session_id) D4.session_id=d4SessionId();
-  if(D4.edits.length && storedSha && TTL_SHA_FULL && storedSha!==TTL_SHA_FULL){
-    const banner=document.getElementById("d4-banner");
-    if(banner) banner.innerHTML+='<div style="color:var(--sev-high);margin-top:4px">⚠ 旧草稿基线 sha 与当前页面不一致——基线已刷新，旧编辑可能失效（铁律 5）。建议「基线刷新·新会话」清空后重新编辑。</div>';
-  }
-  D4.base_sha=TTL_SHA_FULL;
   const ex=document.getElementById("d4-export"); if(ex) ex.onclick=d4Export;
   const cl=document.getElementById("d4-clear-staged"); if(cl) cl.onclick=d4ClearStaged;
   const ns=document.getElementById("d4-new-session"); if(ns) ns.onclick=d4NewSession;
+  const legacy=document.getElementById("d4-import-legacy"); if(legacy) legacy.onclick=d4ImportLegacy;
   const rf=document.getElementById("d4-report-file");
-  if(rf) rf.onchange=function(){ if(rf.files && rf.files[0]) d4ReadReport(rf.files[0]); };
+  if(rf) rf.onchange=function(){ if(rf.files && rf.files[0]) d4ReadReport(rf.files[0]); this.value=""; };
   d4RenderEditList();
 })();
 

@@ -30,6 +30,8 @@ from rdflib.namespace import Namespace
 SWRL = Namespace("http://www.w3.org/2003/11/swrl#")
 SWRLB = Namespace("http://www.w3.org/2003/11/swrlb#")
 SKOS = Namespace("http://www.w3.org/2004/02/skos/core#")
+BPMN = Namespace("http://www.omg.org/spec/BPMN/20100524/MODEL#")
+ODRL = Namespace("http://www.w3.org/ns/odrl/2/")
 
 # review.json 子协议版本（独立登记，不联动 skill 版本；1.3.0 批次 1.0→1.1：
 # 新增 supply 供给层〔D2 六图 + D4 编辑〕+ meta.sources.ttl.sha256_full）。
@@ -148,6 +150,68 @@ def parse_atoms(g, imp, pred):
             entry["arguments"] = args
         atoms.append(entry)
     return atoms
+
+
+def extract_process_permissions(graph):
+    """将建模契约中的 BPMN 和 ODRL 构件转换为专家可核对的结构。"""
+    process_types = ("Process", "Activity", "Task", "UserTask", "Gateway",
+                     "ExclusiveGateway", "ParallelGateway", "Event", "StartEvent", "EndEvent", "Lane")
+    rule_types = {"permission": "Permission", "duty": "Duty", "prohibition": "Prohibition"}
+    relevant = {BPMN[name] for name in (*process_types, "SequenceFlow")}
+    relevant.update({ODRL[name] for name in (*rule_types.values(), "Policy")})
+    predicates = {BPMN[name] for name in (
+        "sourceRef", "targetRef", "hasInput", "hasOutput", "hasPrecondition", "hasEffect")}
+    predicates.update({ODRL[name] for name in (*rule_types, "assigner", "assignee", "action", "target",
+                                               "constraint", "leftOperand", "operator", "rightOperand")})
+    view = rdflib.Graph()
+    has_blanks = False
+    for s, p, o in graph:
+        if (p == RDF.type and o in relevant) or p in predicates:
+            view.add((s, p, o))
+            has_blanks |= isinstance(s, BNode) or isinstance(o, BNode)
+    if has_blanks:
+        from rdflib.compare import to_canonical_graph
+        view = to_canonical_graph(view)
+
+    def names(term):
+        if isinstance(term, BNode):
+            return {"id": term.n3(), "label": "匿名节点"}
+        labels = sorted(str(label) for label in graph.objects(term, RDFS.label))
+        return {"id": str(term), "label": labels[0] if labels else local(term)}
+
+    def values(subject, predicate):
+        return [names(term) for term in sorted(set(view.objects(subject, predicate)), key=str)]
+
+    def members(namespace, kinds):
+        return sorted({term for kind in kinds for term in view.subjects(RDF.type, namespace[kind])}, key=str)
+
+    flow_nodes = [
+        dict(names(node), types=[kind for kind in process_types if (node, RDF.type, BPMN[kind]) in view],
+             input=values(node, BPMN.hasInput), output=values(node, BPMN.hasOutput),
+             precondition=values(node, BPMN.hasPrecondition), effect=values(node, BPMN.hasEffect))
+        for node in members(BPMN, process_types)]
+    flows = [dict(names(node), source=values(node, BPMN.sourceRef), target=values(node, BPMN.targetRef))
+             for node in members(BPMN, ("SequenceFlow",))]
+    policy_links = {}
+    for relation, rule_type in rule_types.items():
+        for policy, rule in view.subject_objects(ODRL[relation]):
+            policy_links.setdefault(rule, []).append((policy, rule_type))
+    rule_nodes = set(members(ODRL, rule_types.values())) | policy_links.keys()
+    permissions = []
+    for rule in sorted(rule_nodes, key=str):
+        links = policy_links.get(rule, [])
+        kinds = sorted({kind for kind in rule_types.values() if (rule, RDF.type, ODRL[kind]) in view}
+                       | {kind for _, kind in links})
+        permissions.append(dict(names(rule), types=kinds,
+                                policies=[names(node) for node in sorted({node for node, _ in links}, key=str)],
+                                roles=values(rule, ODRL.assignee), actions=values(rule, ODRL.action),
+                                targets=values(rule, ODRL.target), assigners=values(rule, ODRL.assigner),
+                                constraints=[
+                                    {"left": values(node, ODRL.leftOperand), "operator": values(node, ODRL.operator),
+                                     "right": values(node, ODRL.rightOperand)}
+                                    for node in sorted(view.objects(rule, ODRL.constraint), key=str)]))
+    return {"nodes": flow_nodes, "flows": flows, "permissions": permissions,
+            "policies": [names(node) for node in members(ODRL, ("Policy",))]}
 
 
 def parse_ttl(ttl_path):
@@ -269,6 +333,7 @@ def parse_ttl(ttl_path):
     # T4 安全：extract_signature.build_signature 逐键白名单投影构造全新 dict，
     # 从不迭代 ttl 顶层键、从不引用 supply（实证注入后 signature JSON/字节全等）。
     ttl["supply"] = build_supply(g, base_ns)
+    ttl["process_permissions"] = extract_process_permissions(g)
     return ttl
 
 
@@ -949,6 +1014,10 @@ def parse_scheme_md(md_path):
     else:
         md["parse_errors"].append("规则表未解析")
 
+    # 构件状态登记表（§五.2，IT-05 认知状态视觉编码；例外式待裁量登记，缺表→空不报错）
+    status_tables = parse_md_tables(lines, r"5\.2|构件状态登记", max_tables=1)
+    md["construct_status"] = rows_as_dicts(status_tables[0]) if status_tables else []
+
     return md
 
 
@@ -967,6 +1036,19 @@ def first_col_key(row, prefix=":"):
         if m:
             return m.group(1)
     return None
+
+
+def status_construct_key(val):
+    """构件状态表（§五.2）构件列 → local_name。兼容 :Name / Name / 全 IRI /
+    ruleR7 编号（first_col_key 只认 :localname，状态表编号无冒号故另立）。"""
+    s = str(val).strip()
+    if not s:
+        return None
+    if "://" in s:                      # 全 IRI → # 或 / 后局部名
+        s = re.split(r"[#/]", s)[-1]
+    s = s.lstrip(":")
+    m = re.match(r"([A-Za-z0-9_]+)", s)  # 首标识符 token（去尾注/括号说明）
+    return m.group(1) if m else None
 
 
 def parse_term_dicts(paths):
@@ -1385,11 +1467,51 @@ def merge(ttl, md, run_dir, term_defs=None):
     # 节点，按承载特异性排序产候选列表；表仍权威，md_only 显式不静默）。
     ag = supply.get("axiom_graph", {"nodes": [], "edges": []})
     md_overlay, md_only = _axiom_md_overlay(out["axioms"], ag)  # F32 纯子块拆出
+    out["process_permissions"] = ttl.get("process_permissions", {})
     out["axiom_graph"] = {"nodes": ag.get("nodes", []), "edges": ag.get("edges", []),
                           "md_overlay": md_overlay, "md_only": md_only}
+    # 构件状态登记（§五.2，IT-05）：md 派生认知状态 map（local_name→状态），顶层键。
+    # 例外式：只承载待裁量登记，未列构件模板默认已确认。supply 隔离：不入签名白名单（T4）。
+    construct_status = {}
+    for row in md.get("construct_status", []):
+        cval, sval = None, None
+        for k, v in row.items():
+            if "构件" in k and cval is None:
+                cval = v
+            elif "状态" in k and sval is None:
+                sval = v
+        key = status_construct_key(cval if cval is not None
+                                   else next(iter(row.values()), ""))
+        status = str(sval or "").strip()
+        if key and status:
+            construct_status[key] = status
+    out["construct_status"] = construct_status
+
     out["meta"]["md_parse_ok"] = not md["parse_errors"]
     out["meta"]["md_parse_errors"] = md["parse_errors"][:20]
     return out
+
+
+def resolve_review_paths(location, ttl="ontology.ttl", scheme="建模方案.md"):
+    """解析正式交付物和历史平铺 run。两种调用位置均使用实际 run 身份。"""
+    given = os.path.abspath(location)
+    run = os.path.dirname(given) if os.path.basename(given) == "交付物" else given
+    delivery = os.path.join(run, "交付物")
+    if os.path.dirname(ttl):
+        source_dir = os.path.dirname(os.path.join(run, ttl))
+    elif given == delivery:
+        source_dir = delivery
+    elif os.path.isdir(delivery) and os.path.isfile(os.path.join(delivery, ttl)):
+        source_dir = delivery
+    else:
+        source_dir = run
+
+    def source_path(name):
+        if os.path.isabs(name):
+            return name
+        return os.path.join(run if os.path.dirname(name) else source_dir, name)
+
+    return run, source_dir, source_path(ttl), source_path(scheme)
 
 
 def main():
@@ -1404,9 +1526,8 @@ def main():
     if not os.path.isdir(args.run_dir):
         sys.stderr.write("exit 2: run 目录不存在" + "\n"); sys.exit(2)
 
-    ttl_path = os.path.join(args.run_dir, args.ttl)
-    md_path = os.path.join(args.run_dir, args.scheme)
-    out_path = args.output or os.path.join(args.run_dir, "review.json")
+    run, source_dir, ttl_path, md_path = resolve_review_paths(args.run_dir, args.ttl, args.scheme)
+    out_path = args.output or os.path.join(run, "review.json")
 
     try:
         ttl = parse_ttl(ttl_path)
@@ -1422,17 +1543,21 @@ def main():
         md["parse_errors"].append("建模方案.md 缺失——仅 TTL 层（专家语言层缺失）")
 
     dict_paths = args.term_dict or sorted(
-        os.path.join(args.run_dir, f) for f in os.listdir(args.run_dir)
+        os.path.join(source_dir, f) for f in os.listdir(source_dir)
         if f.startswith("术语词典") and f.endswith(".md"))
     term_defs = parse_term_dicts(dict_paths)
 
-    merged = merge(ttl, md, os.path.abspath(args.run_dir), term_defs=term_defs)
+    merged = merge(ttl, md, run, term_defs=term_defs)
     merged["meta"]["term_dicts"] = [os.path.basename(p) for p in dict_paths]
     merged["meta"]["term_defs_loaded"] = len(term_defs)
+    def relative_source(path):
+        relative = os.path.relpath(path, run)
+        return os.path.basename(path) if relative.startswith(".." + os.sep) else relative
+
     merged["meta"]["sources"] = {
-        "ttl": {"path": args.ttl, "sha": file_sha(ttl_path),
+        "ttl": {"path": relative_source(ttl_path), "sha": file_sha(ttl_path),
                 "sha256_full": file_sha_full(ttl_path)},
-        "scheme": {"path": args.scheme,
+        "scheme": {"path": relative_source(md_path),
                    "sha": file_sha(md_path) if os.path.exists(md_path) else None},
     }
 

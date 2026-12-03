@@ -36,6 +36,8 @@ python3 <model skill根>/scripts/incremental_patch.py <run>/ontology.ttl d4-patc
 
 **意见分流**（severity 三级）：严重（业务错误）→入口 (c) 本轮重编译，修订后必须重出审阅页复核（round-trip 闭环）；重要（语义偏差）→入口 (c) 或下轮 G1/S2（呈用户裁定）；建议（优化）→下轮 G1/S2 登记待办。
 
+审阅提取支持 `交付物/` 与平铺布局。页面可选展示 BPMN 流程与 ODRL 权限。D4 传输失败后可重试同一补丁或切换文件导出，报告须匹配当前补丁与基线。
+
 ## 三、专家审阅闸门（AG1）
 
 - 页面交付后**停等**专家意见 JSON 回收（或明确「无意见」）——闸门不代签；意见为空也是有效结论（审阅通过）
@@ -55,7 +57,7 @@ python3 <model skill根>/scripts/incremental_patch.py <run>/ontology.ttl d4-patc
 
 受控区=不进版本控制的目录（如版本控制忽略区）；工作目录默认 run 目录旁。
 
-**机械回归**：`python3 <skill根>/scripts/self_test.py --runs <fixture run目录>`（E1-E14 确定性断言，E11-E14=D2/D4 供给与导出契约；fixture 也可经环境变量 `ONTOLOGY_SELFTEST_RUNS` 传入，多目录用系统路径分隔符）。套件环境 fixture=`examples/` 虚构示例载体的建模 run；真实载体只本地跑。exit≠0 不得收卷。D4 patch→引擎端到端验收见套件 `scripts/run_suite_tests.py` T13（6 子例）。
+**机械回归**：`python3 <skill根>/scripts/self_test.py --runs <fixture run目录>`（E1–E17 自测，E11-E14=D2/D4 供给与导出契约；fixture 也可经环境变量 `ONTOLOGY_SELFTEST_RUNS` 传入，多目录用系统路径分隔符）。套件环境 fixture=`examples/` 虚构示例载体的建模 run；真实载体只本地跑。exit≠0 不得收卷。D4 patch→引擎端到端验收见套件 `scripts/run_suite_tests.py` T13（6 子例）。
 
 ## 五、边界（不做）
 
@@ -79,7 +81,7 @@ ontology-review/
 │                             # / vendor-cytoscape*.js / vendor-dagre*.js（内嵌库，MIT）
 │                             # / vendor-LICENSES.md（版本锁定与许可登记）
 └── scripts/                  # review_extract.py（双源提取+supply 供给层）/ build_review_page.py（页面生成）
-                              # / ingest_opinions.py（意见单，忠实转录）/ self_test.py（E1-E14 回归）
+                              # / ingest_opinions.py（意见单，忠实转录）/ self_test.py（E1–E17 回归）
 ```
 
 ## 七、姊妹 skill

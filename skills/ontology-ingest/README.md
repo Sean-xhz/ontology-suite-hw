@@ -46,6 +46,8 @@ python3 <skill根>/scripts/assemble_pack.py --pack-root <run>/萃取原料包   
 
 **exit 三态**：0=准备成功（gap 登记不阻塞）/ 1=零回写断言失败 / 2=输入错（缺文件/不支持格式/坏文件/输出碰撞/再解析守卫/同 stem 碰撞/缺库/AES/密码错）。
 
+加密 PDF 可用 `ingest parse --password <密码>` 解析并渲染。I3 核对源文本清单、图样附件和个人信息位置，并在校验通过后发布合并 MD。
+
 ## 三、萃取原料包与五格式路由
 
 ```text

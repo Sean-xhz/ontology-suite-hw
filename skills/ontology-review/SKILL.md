@@ -1,7 +1,7 @@
 ---
 name: ontology-review
 metadata:
-  version: 1.3.5
+  version: 1.6.3
 description: 本体审阅页生成与专家意见回流——把 ontology-model 产出的 8 件套转成业务专家（零工程背景）可直接浏览器打开的单文件审阅页（六板块图示+规则双通道+批注+L1-L2 拖拽编辑），意见导出后机械回流入口 (c) 或下轮 G1/S2；D4 编辑产 patch 交 ontology-model R2 机械执行。触发：「专家审阅本体」「审阅页」「批注回流」「本体可视化审阅」「本体拖拽编辑」。
 ---
 
@@ -20,7 +20,7 @@ description: 本体审阅页生成与专家意见回流——把 ontology-model 
 
 ## R0 输入定位
 
-1. 确认 run 目录（ontology-model 8 件套所在）：`ontology.ttl` + `建模方案.md` 两件为最低输入（其余件增强审阅上下文）
+1. 传实际 run 根。正式资料读取同一 `交付物/` 的本体和建模方案，历史平铺 run 可直接读取。传 `交付物/` 目录也会识别其所属 run。默认 `review.json` 仍写入实际 run 根。
 2. 敏感级判定（对齐 ontology-model `references/sensitivity-rules.md`）：**真实业务本体（真实载体 run）→ 审阅页只生成到 run 目录内受控区（不进版本控制/不进入对外分发通道），不外发不推送**；虚构载体 run → 可入版本控制目录、可对外
 3. 工作目录默认 run 目录旁（产物：review.json / 审阅页.html）
 
@@ -40,6 +40,9 @@ python3 <skill根>/scripts/review_extract.py <run目录> [--output review.json] 
 - **类层级分组**：`class_groups`（按继承根分组 + 组内先序 + depth），供页面分组缩进呈现
 - **D2/D4 供给层（schema 1.1）**：`parse_ttl` 唯一新顶层键 `supply`（`build_supply` 纯函数集中图访问）→ merge 分发为 review.json 表面字段（`iri_map`/`literal_meta`/`enum_literals`/`enum_editable`/`parents_guard`/`atom_meta`/`broader_list`/`axiom_graph`/`supply_meta`），供六板块图示与 D4 编辑项编码；`meta.sources.ttl.sha256_full`（64 位）供 D4 基线哈希。**既有输出字节不动**（signature 白名单不取 supply，T4 零漂移）
 - 降级纪律：md 解析失败→构件标 `md_missing` 显式报错不静默（TTL 结构仍在）；**衍生类**（规则结论类，如 :ValidApplication）自动识别为 `derived` 不误报缺失；空族（如敏感族设计空置）不报错
+- **认知状态视觉编码（IT-05，schema 1.1 内增量不 bump）**：建模方案 §五.2 构件状态登记表（例外式 `待裁量`，model 1.15.0 生成约定）→ `parse_scheme_md` 解析 → merge 产 review.json 顶层 `construct_status`（local_name→状态，**md 派生非 TTL supply**，签名白名单隔离 T4 零漂移）→ 模板 `statusOf` + `CONFIDENCE_STYLE`（`node[?unconfirmed]` 黄底虚框半透明）经 makeGraph 全局 concat 覆盖五图 + 图例 + print 状态列。认知裁定态与 `derived`（结构来源）/`definition_missing`（词典完备）/D4 `pending`（编辑态）正交区分；legacy 无 `construct_status` 静默降级（self_test E15）
+- **规则快测⑤区联动（IT-08，simulate 1.4.0 外接）**：⑤区规则卡 / atom 侧面板「快测」按钮 → `qtTemplate` 产最小实例骨架（body 实参→个体/关系，domain/range 预填类）+ `qt-request.json`（内容哈希 request_id，baseline=TTL_SHA_FULL）+ CLI 指引 → 编排器外接 `ontology_cli.py simulate quick-test`（Java/Pellet，浏览器不跑，D4 路径甲）→ FileReader 回读 qt-result.json + 文件类型守卫 → 可用的快测判定挂意见 `evidence` 可选字段（仿 anchor，saveOpinion）→ 导出 schema_version 1.1 + ingest_opinions 附录零改动透传。快测抽屉 class=d4-ui（print 隐藏），fires 证据随⑦区意见列表 print 可见。编排器将导出的请求直接传给 `quick-test --request`。只有回读的 run、规则、请求 ID、完整本体 SHA-256 和实例摘要均匹配当前请求，且执行有效时，才可附为证据。历史结果可只读预览。详见 `assets/tpl-opinion-schema.md` §六 + simulate SKILL「单规则快测」（self_test E16）
+- **D4-乙 校验适配器（C 方案，传输无关）**：独立态默认 **FileCli**（路径甲原样，单文件零依赖离线铁律不动，零网络）；集成态 opt-in **RemoteHttp**（`D4_TRANSPORT.mode=http` + 显式 endpoint，页面 fetch 后端 R2 API，后端跑完整 R2 含 Java 回归→专家不离页全校验）。`renderPatchReport` 各传输共享 + `d4BuildRequest` 请求契约（run_id + baseline_sha256 + patch）；三档传输 + 后端 API 规格见 `assets/tpl-validation-transport.md`；呈现纪律 ⑦f。浏览器仍不跑 CLI / 禁 pyodide/WASM/CDN 不变 / R2 引擎零改动。集成态端到端待融合后端（Phase 1）（self_test E17）
 - exit 1 = TTL 解析失败（致命，停）；md 告警 = 降级继续（页面会显示 ⚠）
 
 ## R2 页面生成
@@ -58,7 +61,7 @@ python3 <skill根>/scripts/build_review_page.py <review.json> [--run-name 场景
 ## R3 专家审阅（AG1 停等）
 
 1. 页面交付：单文件本地打开为默认；分发方式由调用环境自定——虚构载体可经任意内部通道分发；**真实业务载体仅本地**（用户自开浏览器，文件不出机器）
-2. 专家操作：浏览七区 → 点「批注」记录意见 → 「导出意见 JSON」回传
+2. 专家浏览审阅页并导出意见。有 BPMN 或 ODRL 构件时，在 AG1 核对流程节点、时序、前提与效果，以及策略、角色、动作、权限和已登记条件。流程与权限区提供只读表，相关意见可在场景说明或现有构件批注中注明表内标识。AG1 记录覆盖范围及未决差异。
 3. **停等**：等意见 JSON 回收（或专家明确「无意见」）——闸门不代签；首轮审阅同时收集可用性反馈（能否看懂/批注是否顺畅/缺什么）
 4. 意见为空也是有效结论（审阅通过）——登记后走 R5 收尾
 
@@ -91,7 +94,7 @@ python3 <model skill根>/scripts/incremental_patch.py <run>/ontology.ttl d4-patc
 
 ## R5 收尾登记
 
-run-manifest 追加「审阅轮记录」节：审阅页版本（review.json sha）/专家身份（角色不记真名，敏感纪律）/意见统计（三级计数）/回流通道与处置结论/AG1 状态。收卷前跑 `<skill根>/scripts/self_test.py`（机械回归层 E1-E14；fixture run 经 `--runs` 或环境变量 `ONTOLOGY_SELFTEST_RUNS` 显式传入——虚构示例载体如套件 examples/，真实载体只本地跑）——exit≠0 不得收卷；再跑 ontology-model `closeout_check.py`（若产物入交付物区）。
+run-manifest 追加「审阅轮记录」节：审阅页版本（review.json sha）/专家身份（角色不记真名，敏感纪律）/意见统计（三级计数）/回流通道与处置结论/AG1 状态。收卷前跑 `<skill根>/scripts/self_test.py`（机械回归层 E1–E17；fixture run 经 `--runs` 或环境变量 `ONTOLOGY_SELFTEST_RUNS` 显式传入——虚构示例载体如套件 examples/，真实载体只本地跑）——exit≠0 不得收卷；再跑 ontology-model `closeout_check.py`（若产物入交付物区）。
 
 ## 铁律
 
@@ -101,10 +104,13 @@ run-manifest 追加「审阅轮记录」节：审阅页版本（review.json sha�
 4. **双源不混权**——TTL 是结构权威（图/枚举/规则原子），md 是专家语言层；两源冲突时以 TTL 为准并在意见单登记提示
 5. **导出即基线**——意见 JSON 内嵌本体 sha，回流时先核 sha 一致（基线漂移则提示重审）
 
+- 浏览器按完整 run 名与本体 SHA-256 保存意见、D4 草稿和传输设置。旧草稿须完整基线匹配，并经用户核对来源和确认后恢复。旧意见可从原审阅页导出核对。
+- D4 文件回读与 HTTP 回包共用校验，均须匹配当前导出的 `patch_id`、完整基线和会话 `source.ref`。不匹配的报告以只读预览呈现。
+
 ## 资产索引
 
 - `references/`：presentation-discipline.md（R2 呈现纪律规范性条款，编号稳定，self_test E8/E10 断言依据；呈现迭代唯一入口）
 - `assets/`：review-page-template.html（单文件页模板，七区+六图+批注 UI+D4 编辑）/ tpl-opinion-schema.md（意见契约，schema 1.1+anchor）/ tpl-d4-patch-schema.md（D4 导出契约：patch_id 内容哈希/操作映射/G8+parents_guard 守卫/target 白名单/report 回读/编排器序列/敏感分级）/ vendor-cytoscape.min.js / vendor-dagre.min.js / vendor-cytoscape-dagre.js（内嵌库，cytoscape 3.30.4 MIT）
-- `scripts/`：review_extract.py（双源提取+supply 供给层 schema 1.1，exit 0/1/2）/ build_review_page.py（单文件页生成）/ ingest_opinions.py（意见单生成，忠实转录）/ self_test.py（机械回归层 E1-E14，专家实审反馈的回归用例化，E10=通俗翻译零占位符断言/E11-E14=D2/D4 供给与导出契约断言，exit 0/1/2）
+- `scripts/`：review_extract.py（双源提取+supply 供给层 schema 1.1，exit 0/1/2）/ build_review_page.py（单文件页生成）/ ingest_opinions.py（意见单生成，忠实转录）/ self_test.py（机械回归层 E1–E17，专家实审反馈的回归用例化，E10=通俗翻译零占位符断言/E11-E14=D2/D4 供给与导出契约断言，exit 0/1/2）
 - `README.md`（人类手册）/ `CHANGELOG.md`（版本历史，执行不依赖）
 - 姊妹 skill：ontology-model（上游产 8 件套+入口 (c) 回流通道）/ ontology-simulate（下游 what-if+A/B）

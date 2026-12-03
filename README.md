@@ -23,7 +23,7 @@
 bash scripts/bootstrap.sh --run-tests
 
 # 2. 或单独跑验收电池（examples/ 虚构载体为 fixture，零副作用）
-python3 scripts/run_suite_tests.py             # T0-T22，exit 0 = 全过
+python3 scripts/run_suite_tests.py             # T0-T29，exit 0 = 全过
 python3 scripts/run_suite_tests.py --skip-java # 无 Java 环境降级档
 
 # 3. 统一 CLI 门面（机械 backbone；LLM 编排外接）
@@ -53,9 +53,9 @@ python3 scripts/ontology_cli.py <group> <action> [args...]
 |---|---|---|
 | **ingest** | `parse` / `assemble` | I1 异构文档机械解析→准备态萃取原料包（纯 pip，识图由 vision agent 外接）/ I3 机械组装（每源件单一合并 md，按序/不丢弃/图嵌守恒 + 自校验门禁） |
 | **model** | `validate` / `consistency` / `topology` / `golden` / `patch` / `shapes` / `shacl` / `queries` / `diff` | L1+L2 校验 / L3 一致性 / S5 文本拓扑 / S6 黄金用例 / R2 增量 patch / R4 TTL→SHACL 派生 / R4 实例数据完整性 / D3c TTL→SPARQL Read 查询模板库 / 两版本 TTL 三元组级机械 diff（具名构件 + md 对照表） |
-| **review** | `extract` / `page` / `ingest` / `selftest` | 双源提取 + supply / 单文件审阅页 / 意见单回流 / E1-E14 自测 |
-| **simulate** | `signature` / `check` / `reason` / `ab-score` | 编译签名 / 实例零臆造校验 / what-if 物化 / A/B 判据评分 |
-| **suite** | `test` / `doctor` | 统一验收电池 T0-T22 / 只读环境自检 |
+| **review** | `extract` / `page` / `ingest` / `selftest` | 双源提取 + supply / 单文件审阅页 / 意见单回流 / E1-E17 自测 |
+| **simulate** | `signature` / `check` / `reason` / `ab-score` / `quick-test` | 编译签名 / 实例零臆造校验 / what-if 物化 / A/B 判据评分 / 单规则快测（可直接接收审阅页导出的请求） |
+| **suite** | `test` / `doctor` | 统一验收电池 T0-T29 / 只读环境自检 |
 
 **薄分发纪律**：每个子命令把剩余参数原样转发底层脚本（subprocess），退出码透传，脚本行为零改变——各脚本仍可独立运行，CLI 只是便利门面。脚本路径相对套件根（`__file__` 自动定位，与 cwd 无关）；跨 skill import 由各脚本自身的相对 `sys.path` 垫片承接。未知 group/action 或脚本缺失 = exit 2。
 
@@ -89,12 +89,12 @@ python3 scripts/ontology_cli.py <group> <action> [args...]
 
 ## 验收电池
 
-`python3 scripts/run_suite_tests.py`（T0-T22 编排，examples 虚构载体为 fixture，一切输出落临时目录零副作用，`--skip-java` 降级档；exit 0/1/2）。CI 消费同一入口。
+`python3 scripts/run_suite_tests.py`（T0-T29 编排，examples 虚构载体为 fixture，一切输出落临时目录零副作用，`--skip-java` 降级档；exit 0/1/2）。CI 消费同一入口。
 
 | # | 项 | 覆盖 |
 |---|---|---|
 | T0 | py_compile | 全部脚本语法 |
-| T1 | review `self_test.py` | E1-E14（E11-E14=D2/D4 供给与导出契约）；`--runs` 显式传入，无参/坏目录 exit 2 |
+| T1 | review `self_test.py` | E1-E17（E11-E14=D2/D4 供给与导出契约，E15=IT-05 视觉编码，E16=IT-08 规则快测，E17=D4-乙 校验适配器）；`--runs` 显式传入，无参/坏目录 exit 2 |
 | T2 | `run_golden_cases.py --check` | 黄金用例 schema |
 | T3 | `validate_ontology.py` | L1+L2 结构校验 |
 | T4 | `extract_signature.py` vs 冻结 signature | 全量 JSON 相等 + 双跑字节确定性 |
@@ -103,7 +103,7 @@ python3 scripts/ontology_cli.py <group> <action> [args...]
 | T8 | `simulate_reason.py` 物化实跑（Pellet） | 推断三元组 + 规则归因 + 零回写断言 |
 | T9 | `closeout_check.py` | 收卷齐套 + 敏感扫描 |
 | T10 | 品牌名 grep 契约 | 虚构载体 0 命中 |
-| T11 | `incremental_patch.py`（R2） | 注解/结构正例、L2 反例、回归翻转、MAJOR 守护政策、sha 错配、双跑确定性 |
+| T11 | `incremental_patch.py`（R2） | 注解/结构正例、L2 反例、回归翻转、MAJOR 守护政策、sha 错配、双跑确定性、间接类成员、规则守护与默认/全集对照 |
 | T12 | `derive_shacl.py`+`validate_shacl.py`（R4） | 派生确定性 + 计数锚、conform 正例、facet/基数/枚举/hasKey 反例、check_instance 互补对偶、契约错 |
 | T13 | D2/D4 审阅页端到端 | supply→产页 token、五类 patch→R2 引擎、sha12/裸文本反例、回归翻转 G1、内容哈希 patch_id 双跑、merge+supply 隔离 |
 | T14 | `parse_documents.py`（ingest I1） | 四文本格式 schema + substrate/rendered、图片直供、契约错、扫描页整页渲染、双跑字节等、零回写、边界矩阵、清洁 md、inventory ground truth、接缝 affordance 准备态 |
@@ -115,6 +115,13 @@ python3 scripts/ontology_cli.py <group> <action> [args...]
 | T20 | builtin × 引擎支持矩阵 | L2-SWRL-BUILTIN 使用清单（info 级）+ 矩阵文档存在性 |
 | T21 | 承重闸门正确性回归 | domain_ok 方向 / drop_rule 精确 localname / CAMEL R 记号排除（先红后修守住审计修复） |
 | T22 | 覆盖缺口 smoke | report_topology / ontology_cli / ingest_opinions 机械路径覆盖 |
+| T23 | 单规则快测（IT-08） | 纯函数层（keep_only/drop_all/head_matcher/⑭检测器/充分性）+ Java 实跑 ruleR3 fires + 双跑一致 + 零回写 |
+| T24 | 流程/权限形式化（D3a/b） | 纯 rdflib L2-PROCESS/PERMISSION 反例 + 票据零误杀 + SHACL ODRL 派生双跑 + 缺项检出 + Java 禁止档 SWRL 黄金用例实跑 |
+| T25 | 模拟与单规则快测回归 | 布尔与签名校验、比较失败、规则同结论、双 locale 中文往返、审阅页回读 |
+| T26 | 审阅与进料回归 | 同源中文 run 与版本隔离、快测和 D4 报告绑定、I3 转录和附件完整性 |
+| T27 | 套件回归 | 加密 PDF、数值 SHACL、SWRL 参数、审阅交接与流程权限、盲评、验收结算、输出保护 |
+| T28 | 入口契约 | S1 相对链接、编译签名画像政策、中英文 README 与实际 CLI 路由对齐 |
+| T29 | 分发示例与站点 | 用 CLI 重建票据审阅数据及页面，逐字节核对两份 JSON、三份 HTML，并核对站点首页的 Skill、命令和验收范围 |
 
 ## 许可与致谢
 
@@ -133,6 +140,6 @@ python3 scripts/ontology_cli.py <group> <action> [args...]
 
 - **D4 handle 节点拖拽重连（post-MVP）**：cytoscape 3.30 核心无边端点重连 API，当前采用无障碍回退双下拉路径（点属性边→侧面板 domain/range 双下拉，同语义同 ops）；handle 方块拖拽重连留后续迭代。
 - **D4 编辑级别边界**：当前仅 L1-L2 TBox（label/comment/oneOf 受控值/subClassOf 归属/domain/range）；ABox 实例值编辑 + L3 规则编辑 defer 后续。
-- **D4 离线闭环交互断档（待排期）**：当前路径下产 `patch-report.json` 须跳出审阅页跑一条 R2 CLI 命令——真实场景专家只有页面、无命令运行环境。后续改为浏览器内执行 CLI（pyodide/WASM 内嵌纯 rdflib R2 核心，页内产 draft+report，专家全程不离页；L3/golden 回归需 Java 仍外接或降级），与单文件零依赖铁律的张力届时权衡。回读区已加文件类型守卫：误选导出补丁 `d4-patch.json` 不再静默 `?`，改为「这是补丁不是报告」提示 + 操作预览 + 产报告 CLI 指引。
+- **D4 离线闭环交互断档（C 方案校验适配器 Phase 0 已落地，集成态待融合后端）**：独立单文件态产 `patch-report.json` 仍走路径甲（外接 R2 CLI，单文件零依赖离线铁律不动）；集成平台态可切 HTTP 校验传输（页面 fetch 后端 R2 API，后端跑完整 R2 含 Java 回归，专家不离页全校验）——校验适配器双模已接线（默认文件模式），三档传输 + 后端 API 规格见 `skills/ontology-review/assets/tpl-validation-transport.md`，端到端待融合后端落地。pyodide 浏览器内预检经评估非最优（仅预检 partial、撞零依赖铁律），降级可选非主路径。回读区文件类型守卫：误选导出补丁 `d4-patch.json` 提示「这是补丁不是报告」+ 操作预览 + 产报告 CLI 指引。
 - **大图性能（post-MVP）**：六 cytoscape 实例在虚构 fixture 无压力；真实大本体可选 nav 懒初始化，登记不阻塞。
 - **ingest 完整四通道**：talk ASR / code SQL DDL / diagram / 专有 DB 连接器为后续扩展位（见 `skills/ontology-ingest/references/parsing-limits.md`，无排期承诺）；SPARQL C/U/D（UPDATE）留后续实例化管道。

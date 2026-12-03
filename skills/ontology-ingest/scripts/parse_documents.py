@@ -196,23 +196,37 @@ def emu_in(v):
 
 # ============================================================ 渲染层（pypdfium2 + 可选 LibreOffice）
 
-def render_pdf_to_images(pdf_path, doc_id, prefix, scale):
-    """PDF 每页→PNG bytes（pypdfium2，确定性）。返回 [{name, data, page}]。"""
+def render_pdf_to_images(pdf_path, doc_id, prefix, scale, render_dir, password=None):
+    """每次渲染一页；保留暂存路径和摘要，及时释放像素缓冲。"""
     pdfium = importlib.import_module("pypdfium2")
-    doc = pdfium.PdfDocument(pdf_path)
+    doc = pdfium.PdfDocument(pdf_path, password=password)
     out = []
     try:
         for i in range(len(doc)):
-            bmp = doc[i].render(scale=scale)
-            pil = bmp.to_pil()
-            import io
-            buf = io.BytesIO()
-            pil.save(buf, "PNG")
-            out.append({"name": "%s_%s%03d.png" % (doc_id, prefix, i + 1),
-                        "data": buf.getvalue(), "page": i + 1})
+            name = "%s_%s%03d.png" % (doc_id, prefix, i + 1)
+            path = os.path.join(render_dir, name)
+            page = doc[i]
+            try:
+                bitmap = page.render(scale=scale)
+                try:
+                    with bitmap.to_pil() as png:
+                        png.save(path, "PNG")
+                finally:
+                    bitmap.close()
+            finally:
+                page.close()
+            out.append({"name": name, "path": path, "page": i + 1,
+                        "sha256": file_sha256(path), "bytes": os.path.getsize(path)})
     finally:
         doc.close()
     return out
+
+
+def image_metadata(image):
+    if "path" in image:
+        return {key: image[key] for key in ("name", "sha256", "bytes")}
+    return {"name": image["name"], "sha256": bytes_sha256(image["data"]),
+            "bytes": len(image["data"])}
 
 
 # office 全视觉渲染开关（--no-office-render 置 False 强制 substrate-only canonical 档；
@@ -247,8 +261,8 @@ def office_to_pdf(src, tmp_dir):
         return None
 
 
-def render_office(src, doc_id, prefix, scale):
-    """office→PDF→页图（LibreOffice 可用时）。返回 [{name,data,page}] 或 []（substrate-only）。"""
+def render_office(src, doc_id, prefix, scale, render_dir):
+    """office→PDF→页图（LibreOffice 可用时）。返回 [{name,path,sha256,bytes,page}] 或 []（substrate-only）。"""
     if not OFFICE_RENDER_ENABLED:
         return []
     tmp = tempfile.mkdtemp(prefix="ingest_render_")
@@ -256,7 +270,7 @@ def render_office(src, doc_id, prefix, scale):
         pdf = office_to_pdf(src, tmp)
         if not pdf:
             return []
-        return render_pdf_to_images(pdf, doc_id, prefix, scale)
+        return render_pdf_to_images(pdf, doc_id, prefix, scale, render_dir)
     finally:
         shutil.rmtree(tmp, ignore_errors=True)
 
@@ -513,7 +527,7 @@ def pptx_positional_substrate(slide, doc_id, slide_idx, pictures):
 
 # ============================================================ 格式 handler（懒 import，产准备态单元）
 
-def parse_pdf(path, password, doc_id, scale):
+def parse_pdf(path, password, doc_id, scale, render_dir):
     pypdf = importlib.import_module("pypdf")
     reader = pypdf.PdfReader(path)
     if reader.is_encrypted:
@@ -523,7 +537,7 @@ def parse_pdf(path, password, doc_id, scale):
             sys.stderr.write("exit 2: PDF 解密失败（AES 需 pip install pypdf[crypto]，或密码错）：%s\n" % exc)
             sys.exit(2)
         if res == 0:
-            sys.stderr.write("exit 2: PDF 密码错（未解密）\n")
+            sys.stderr.write("exit 2: PDF 密码错（未解密）\n" if password else "exit 2: 加密 PDF 缺少密码（请传 --password）\n")
             sys.exit(2)
     titles = {}
 
@@ -541,7 +555,7 @@ def parse_pdf(path, password, doc_id, scale):
     except Exception:
         pass
     # 渲染每一页（不变量：无静默跳过）
-    renders = render_pdf_to_images(path, doc_id, "p", scale)
+    renders = render_pdf_to_images(path, doc_id, "p", scale, render_dir, password=password)
     units, gaps = [], []
     npages = len(reader.pages)
     for i in range(npages):
@@ -575,13 +589,13 @@ def parse_pdf(path, password, doc_id, scale):
             "units_total": npages}
 
 
-def parse_word(path, password, doc_id, scale):
+def parse_word(path, password, doc_id, scale, render_dir):
     docx = importlib.import_module("docx")
     d = docx.Document(path)
     substrate = docx_to_substrate(d)
     inventory = docx_inventory(d)
     pictures = docx_embedded_images(d, doc_id)
-    renders = render_office(path, doc_id, "p", scale)  # 可选 LibreOffice 布局参照
+    renders = render_office(path, doc_id, "p", scale, render_dir)  # 可选 LibreOffice 布局参照
     units, gaps = [], []
     # DOCX 以 substrate 为精确文本主路径；按页渲染（若有）或整体一节
     if renders:
@@ -617,11 +631,11 @@ def parse_word(path, password, doc_id, scale):
             "library": "python-docx==" + docx.__version__, "units_total": len(units)}
 
 
-def parse_excel(path, password, doc_id, scale):
+def parse_excel(path, password, doc_id, scale, render_dir):
     openpyxl = importlib.import_module("openpyxl")
     wb = openpyxl.load_workbook(path, data_only=True)
     wbf = openpyxl.load_workbook(path, data_only=False)
-    renders = render_office(path, doc_id, "sheet", scale)  # 可选 LibreOffice 布局参照
+    renders = render_office(path, doc_id, "sheet", scale, render_dir)  # 可选 LibreOffice 布局参照
     render_by_idx = {r["page"]: r for r in renders}
     units, gaps = [], []
     for idx, ws in enumerate(wb.worksheets):
@@ -663,10 +677,10 @@ def parse_excel(path, password, doc_id, scale):
             "library": "openpyxl==" + openpyxl.__version__, "units_total": len(wb.worksheets)}
 
 
-def parse_ppt(path, password, doc_id, scale):
+def parse_ppt(path, password, doc_id, scale, render_dir):
     pptx = importlib.import_module("pptx")
     prs = pptx.Presentation(path)
-    renders = render_office(path, doc_id, "slide", scale)  # 可选 LibreOffice 全视觉保真
+    renders = render_office(path, doc_id, "slide", scale, render_dir)  # 可选 LibreOffice 全视觉保真
     render_by_idx = {r["page"]: r for r in renders}
     units, gaps = [], []
     for idx, slide in enumerate(prs.slides):
@@ -702,7 +716,7 @@ def parse_ppt(path, password, doc_id, scale):
             "library": "python-pptx==" + pptx.__version__, "units_total": len(prs.slides._sldIdLst)}
 
 
-def parse_image(path, password, doc_id, scale):
+def parse_image(path, password, doc_id, scale, render_dir):
     PIL = importlib.import_module("PIL.Image")
     im = PIL.open(path)
     fmt = (im.format or "png").lower()
@@ -757,8 +771,7 @@ def build_pack(doc_id, basename, src_sha, src_size, res, authority, sensitivity,
         render = u.get("render")
         rendered_image = None
         if render:
-            rendered_image = {"name": render["name"], "sha256": bytes_sha256(render["data"]),
-                              "bytes": len(render["data"])}
+            rendered_image = image_metadata(render)
             all_images.append(render)
         substrate = u.get("substrate")
         substrate_obj = None
@@ -774,8 +787,7 @@ def build_pack(doc_id, basename, src_sha, src_size, res, authority, sensitivity,
                              "items": items}
         pics = []
         for pic in u.get("pictures", []):
-            pics.append({"name": pic["name"], "sha256": bytes_sha256(pic["data"]),
-                         "bytes": len(pic["data"])})
+            pics.append(image_metadata(pic))
             all_images.append(pic)
         hint_text = substrate or " ".join(inv.get("items", [])) if inv else (substrate or "")
         hint = classify_hint(hint_text or "", u.get("is_table", False), u.get("table_rows", 0))
@@ -822,8 +834,7 @@ def build_pack(doc_id, basename, src_sha, src_size, res, authority, sensitivity,
                      "resolution": "pending", "resolved_by": None})
     gaps.sort(key=lambda x: x["gap_id"])
 
-    atts = [{"name": a["name"], "sha256": bytes_sha256(a["data"]), "bytes": len(a["data"])}
-            for a in all_images]
+    atts = [image_metadata(a) for a in all_images]
     atts.sort(key=lambda x: x["name"])
 
     pack_id = "P-" + bytes_sha256(canonical_json(
@@ -925,33 +936,38 @@ def main():
         if os.path.isdir(pack_dir) and os.listdir(pack_dir) and not args.force:
             sys.stderr.write("exit 2: 包目录已存在且非空（再解析守卫，护转录回填层）：%s；--force 覆盖\n" % pack_dir)
             sys.exit(2)
-        handler = HANDLERS[stype]
-        try:
-            res = handler(src, args.password, doc_id, args.render_scale)
-        except ImportError as exc:
-            sys.stderr.write("exit 2: 缺解析/渲染库（%s）；pip install pypdf pypdfium2 python-docx openpyxl python-pptx Pillow\n" % exc)
-            sys.exit(2)
-        except SystemExit:
-            raise
-        except Exception as exc:
-            sys.stderr.write("exit 2: 文件解析异常（%s）：%s\n" % (basename, exc))
-            sys.exit(2)
-        res["source_type"] = stype
-        manifest, md, images = build_pack(doc_id, basename, before, src_size, res,
-                                          args.authority, args.sensitivity,
-                                          scale=args.render_scale)
-        os.makedirs(pack_dir, exist_ok=True)
-        att_dir = os.path.join(pack_dir, "attachments")
-        if images:
-            os.makedirs(att_dir, exist_ok=True)
-            for a in images:
-                with open(os.path.join(att_dir, a["name"]), "wb") as fh:
-                    fh.write(a["data"])
-        with open(os.path.join(pack_dir, doc_id + ".md"), "w", encoding="utf-8", newline="\n") as fh:
-            fh.write(md)
-        with open(os.path.join(pack_dir, "manifest.json"), "w", encoding="utf-8", newline="\n") as fh:
-            json.dump(manifest, fh, ensure_ascii=False, indent=1, sort_keys=True)
-            fh.write("\n")
+        with tempfile.TemporaryDirectory(prefix="ingest_pages_") as render_dir:
+            handler = HANDLERS[stype]
+            try:
+                res = handler(src, args.password, doc_id, args.render_scale, render_dir)
+            except ImportError as exc:
+                sys.stderr.write("exit 2: 缺解析/渲染库（%s）；pip install pypdf pypdfium2 python-docx openpyxl python-pptx Pillow\n" % exc)
+                sys.exit(2)
+            except SystemExit:
+                raise
+            except Exception as exc:
+                sys.stderr.write("exit 2: 文件解析异常（%s）：%s\n" % (basename, exc))
+                sys.exit(2)
+            res["source_type"] = stype
+            manifest, md, images = build_pack(doc_id, basename, before, src_size, res,
+                                              args.authority, args.sensitivity,
+                                              scale=args.render_scale)
+            os.makedirs(pack_dir, exist_ok=True)
+            att_dir = os.path.join(pack_dir, "attachments")
+            if images:
+                os.makedirs(att_dir, exist_ok=True)
+                for a in images:
+                    destination = os.path.join(att_dir, a["name"])
+                    if "path" in a:
+                        shutil.copyfile(a["path"], destination)
+                    else:
+                        with open(destination, "wb") as fh:
+                            fh.write(a["data"])
+            with open(os.path.join(pack_dir, doc_id + ".md"), "w", encoding="utf-8", newline="\n") as fh:
+                fh.write(md)
+            with open(os.path.join(pack_dir, "manifest.json"), "w", encoding="utf-8", newline="\n") as fh:
+                json.dump(manifest, fh, ensure_ascii=False, indent=1, sort_keys=True)
+                fh.write("\n")
         after = file_sha256(src)
         if before != after:
             sys.stderr.write("exit 1: 零回写断言失败——源文档被改动：%s\n" % basename)

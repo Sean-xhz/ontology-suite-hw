@@ -13,7 +13,7 @@
 |---|---|
 | 被验本体 | {{ontology.ttl 版本号（S4 收敛后）}} |
 | 用例来源 | 专家种子 {{n}} 条 + AI 扩展 {{m}} 条 |
-| 执行方式 | {{SPARQL 查询 / reasoner 推理 / md 结构化推演（扩展位降级）}} |
+| 执行方式 | {{SPARQL 查询 / reasoner 推理 / md 结构化推演（CRUD 扩展位）}} |
 | 验收线 | 首跑通过率 ≥80%，迭代目标 90% |
 
 ## 1. 专家黄金用例（三元组，≥5 条）
@@ -92,6 +92,8 @@
 | `cases[].ttl` | （执行细节，md 不呈现） | 虚构个体断言 Turtle 片段，复用本体文件 prefix 声明（以 `:` 前缀书写） |
 | `cases[].expect` | 预期结果 | 断言列表：`["consistent"]` / `["inconsistent"]` / `["in_class", ind, cls]` / `["not_in_class", ind, cls]` / `["prop_value", s, prop, o]` / `["no_prop_value", s, prop, o]`（arity 由执行器 `ASSERT_ARITY` 硬校验） |
 | `cases[].exempt` | §2.3 P2 类豁免项 | `true` = 登记不执行（如压力用例 MVP 豁免），不计入通过率分母 |
+
+类成员断言按用例默认命名空间解析具名类。推理后的类型闭包包含直接类型和间接祖先。`not_in_class` 表示该类未被推出；个体或目标类缺失时，两种断言都判失败。
 
 **纪律**：JSON 与 md 双载体登记同一用例集，md 为归因/闭环叙事层、JSON 为执行层；用例内容修订两处同步。skill 目录内不得存放真实业务用例（配例一律虚构中性）。
 

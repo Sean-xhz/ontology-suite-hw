@@ -19,7 +19,7 @@ tools: Read, Glob, Grep
 
 ## 审计维度与流程
 
-1. **语法规范性**：Turtle/W3C 规范、命名一致性、声明完整性（label/domain/range 缺失）、SWRL Variable 包装写法（裸 URI argument=阻断级）
+1. **语法规范性**：Turtle/W3C 规范、命名一致性、声明完整性（label/domain/range 缺失）、SWRL 参数按 ontology-model `references/reasoner-limits.md` §三和 `L2-SWRL-ARGUMENT` 核对。直接引用已声明的具名 `swrl:Variable` 为合法形态。未声明的参数 IRI 与匿名包装阻断。具名常量及字面量按原子允许的位置使用
 2. **逻辑一致性**：类层级成环、属性特征矛盾（Functional+Transitive 等）、domain-range 冲突、disjoint 与 subClassOf 矛盾、规则互斥结论缺 disjoint 声明、悬挂引用
 3. **业务贴合度**：见铁律 4；同时核对消费链路登记完整性（无消费点构件=建议级）
 

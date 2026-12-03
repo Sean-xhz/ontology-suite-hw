@@ -1,7 +1,7 @@
 ---
 name: ontology-simulate
 metadata:
-  version: 1.3.2
+  version: 1.4.4
 description: 本体 what-if 模拟验证——客户画像+业务诉求（受控范围内接受真实案例，对外产物用虚构案例）→ 合规实例编译 → Pellet 物化推理（双快照 diff+逐规则归因）→ 业务语言解读报告。三闸门防臆造（check_instance 机械拦截/compiler 零臆造纪律/SG1 人核）。触发：「what-if 模拟」「本体推演」「模拟业务验证」「画像模拟」。
 ---
 
@@ -29,7 +29,7 @@ description: 本体 what-if 模拟验证——客户画像+业务诉求（受控
 python3 <skill根>/scripts/extract_signature.py <ontology.ttl> [--output signature.json]
 ```
 
-产出编译约束词汇表（类含 derived 标记/属性含受控值/规则面/instance_schema 契约）。signature 是 compiler 的唯一词汇来源——重复模拟复用同一 signature（TTL 不变则 sha 不变）。
+产出编译约束词汇表（类含 derived 标记/属性含受控值/规则面/instance_schema 契约）。signature 是 compiler 的唯一词汇来源——重复模拟可复用当前 signature（TTL 不变则 sha 不变）。如果旧签名的画像说明与 T0 不一致，重新提取本轮签名供编译使用，画像轨道以 T0 登记为准。
 
 ## T2 实例编译
 
@@ -61,8 +61,14 @@ python3 <skill根>/scripts/simulate_reason.py \
 ```
 
 - 双快照 diff+逐规则归因（规则数 >12 自动降级 `none` 并登记——N+1 次 Pellet 成本）
+- 模拟和快测在写入前核对输入、报告和缓存路径是否重合。执行错误保留已有结果，配套输出写入失败时恢复已替换的副本。
 - canonical 缓存（`.sim-cache/<ttl_sha>.nt`，大规模本体 ~60s 摊销为一次性）
-- `consistency: inconsistent` = 画像与公理冲突被检出（重要业务结论，转 T5 如实报告，非失败）
+- 显式传入 `--signature` 时校验其 `ttl_sha` 与当前本体，路径缺失或哈希不符返回 exit 2。省略参数时现场派生。
+- 物化以 UTF-8 运行 Pellet。含非 ASCII 输入时先验证实际中文推断往返，失败记为环境错误。
+- `consistency: consistent` 表示全量推理完成。exit 0 表示所请求的推理及归因均完成。
+- `consistency: inconsistent` 表示检出画像与公理冲突（exit 1），转 T5 如实报告。
+- `consistency: unknown` 表示全量执行失败（exit 2），报告无结论与执行诊断，暂停业务解读。
+- 全量推理成功但归因对照失败时，保留已推出的事实，归因标记 `unavailable`，记录 `attribution_errors` 并返回 exit 2。T5 只呈现已有推断，规则处置档保留待判。
 - **时间预期**：小规模（5 规则归因）~1 分钟；大规模（44 规则降级 none）单次物化 ~15s
 - **引擎限制与失败归因**：见 ontology-model `references/reasoner-limits.md`（限制⑭ canonical 确定性档/孤立场景失灵处置纪律同源；首跑失败禁止盲改，先确认确定性再做削减实验）
 
@@ -85,6 +91,25 @@ python3 <skill根>/scripts/simulate_reason.py \
 | SG1 | T2-T3 间 | 实例合规（机器侧 check_instance 拦臆造 + 人核实例忠实于画像） | 用户（机器不过先回编译侧；机器过后人核可并 SG2） |
 | SG2 | T5 尾 | 解读报告确认（结论链忠实+业务口径正确） | 用户 |
 
+## 单规则快测（IT-08，what-if 轻量旁路）
+
+专家就地验证「这条规则对这个个体 fires 吗」，跳过 T2 编译 / T5 解读全链：
+
+```bash
+python3 <skill根>/scripts/quick_test.py --rule ruleR3 --instance inst.json --ttl ontology.ttl \
+    [--signature sig.json] [--json-output out.json] [--isolate] [--cache-dir DIR]
+python3 <skill根>/scripts/quick_test.py --request qt-request.json --ttl ontology.ttl --json-output qt-result.json
+```
+
+审阅页导出使用快测 schema 1.1。CLI 核对完整本体 SHA-256、实例摘要与请求 ID，并将实际请求标识写入结果。`--rule` 和 `--instance` 保留为独立快测入口，其结果可在审阅页只读预览。
+
+- **默认全语境边际贡献**：`gain_R = full_diff − diff(drop_rule(base,R))`，天然多规则并发（限制⑭安全区）；回答「R 在此画像下的边际贡献」，不承诺隔离因果。若全量与删规则对照均推出同类 head，且目标规则无边际贡献，登记 `head-present-unattributed`。目标规则的前提是否满足仍待确认。
+- **--isolate 真隔离档**：keep-only-R，入⑭危险区；零贡献同输入双跑确认，⑭形态嫌疑登记 `undetermined`（exempt 第四类「执行环境限制」口径，未推出≠否定，禁解读为「规则不成立」）。
+- 判定含 `fires`、`head-present-unattributed`、`not-fires`（开放世界）和 `undetermined`。保留⑭形态检测与最小实例充分性提示。
+- 复用 simulate_reason 的签名校验、UTF-8 物化及执行状态。实例校验失败或主推理检出矛盾时 exit 1。输入、引擎或差分对照失败时 exit 2，引擎或对照失败的执行报告标为 `undetermined`。
+- **review ⑤区联动**（ontology-review 1.5.0）：审阅页规则卡 / atom 侧面板「快测」→ 产最小实例模板 + qt-request.json + CLI 指引 → 外接本 CLI → 回读 qt-result.json → fires 证据挂意见 `evidence`（ingest 附录透传）。详见 ontology-review `assets/tpl-opinion-schema.md` §六。
+- 限制⑭纪律继承见 ontology-model `references/reasoner-limits.md`（⑭ + §六双跑纪律）。
+
 ## A/B 实验协议（三臂对照，第二协议）
 
 三臂对照量化「形式化相对自然语言的增量」与「知识注入相对裸模型的增量」：**①本体臂**（注入该题画像物化结果——render-md 业务语言渲染+原始 JSON 双轨；L1 题=signature TBox 摘要）/ **②描述集臂**（注入 29句话描述集全文）/ **③裸臂**（无材料）。
@@ -106,7 +131,7 @@ python3 <skill根>/scripts/simulate_reason.py \
 ## 资产索引
 
 - `references/`：ab-protocol.md（A/B 三臂实验协议全文，协议迭代唯一入口）
-- `scripts/`：extract_signature.py（TTL→签名）/ check_instance.py（E01-E10 机械校验，exit 0/1）/ simulate_reason.py（物化+归因+canonical 缓存+`--render-md` 业务语言确定性渲染〔A/B 本体臂材料可读层〕，复用 run_golden_cases 的 canonicalize_base/find_java 与 review_extract 的 parse_ttl——跨 skill import，禁分叉）/ ab_score.py（A/B：机械判据 score + 盲评聚合 aggregate，跨 skill import review_extract 建词汇表）
+- `scripts/`：extract_signature.py（TTL→签名）/ check_instance.py（E01-E10 机械校验，exit 0/1）/ simulate_reason.py（物化+归因+canonical 缓存+`--render-md` 业务语言确定性渲染〔A/B 本体臂材料可读层〕，复用 run_golden_cases 的 canonicalize_base/find_java 与 review_extract 的 parse_ttl——跨 skill import，禁分叉）/ ab_score.py（A/B：机械判据 score + 盲评聚合 aggregate，跨 skill import review_extract 建词汇表）/ quick_test.py（IT-08 单规则快测：规则ID+最小实例→物化→三元组diff，全语境边际贡献/--isolate 双跑，复用 simulate_reason 内核禁分叉，exit 0/1/2）
 - `assets/`：prompt-whatif-compiler.md / prompt-whatif-interpreter.md / tpl-sim-report.md / prompt-ab-responder.md（三臂共用应答契约 v1.1）/ tpl-ab-questionbank.md（题库三层+编制契约+冻结纪律）/ tpl-ab-report.md（六节报告含强制披露节）
 - agents：ontology-whatif-compiler（T2，只读）/ ontology-whatif-interpreter（T5，只读）/ ab-responder（A/B 三臂应答，只读，臂别无关）
 - `README.md`（人类手册）/ `CHANGELOG.md`（版本历史，执行不依赖）

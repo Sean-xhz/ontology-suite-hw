@@ -17,7 +17,7 @@
    },
    "scheme": {
     "path": "建模方案.md",
-    "sha": "4111d3f8897f"
+    "sha": "3a9b7571d8b7"
    }
   }
  },
@@ -2953,6 +2953,12 @@
    ]
   }
  ],
+ "process_permissions": {
+  "nodes": [],
+  "flows": [],
+  "permissions": [],
+  "policies": []
+ },
  "axiom_graph": {
   "nodes": [
    {
@@ -3676,5 +3682,11 @@
    "X2",
    "X3"
   ]
+ },
+ "construct_status": {
+  "ApplicationNumberFormat": "待裁量",
+  "ruleR7": "待裁量",
+  "ruleR4": "待裁量",
+  "ruleR5": "待裁量"
  }
 }

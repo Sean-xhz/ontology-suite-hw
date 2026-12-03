@@ -35,7 +35,7 @@ import subprocess
 import sys
 from pathlib import Path
 
-__version__ = "1.5.0"
+__version__ = "1.6.0"
 
 # 套件根 = 本文件所在 scripts/ 的上一级（__file__ 绝对定位，与 cwd 无关）
 SUITE_ROOT = Path(__file__).resolve().parent.parent
@@ -87,7 +87,7 @@ DISPATCH = {
         "专家批注 JSON → 审阅意见单（G1/S2 消费格式 + 入口(c) 同步位）"),
     ("review", "selftest"): (
         "skills/ontology-review/scripts/self_test.py",
-        "审阅层自测电池 E1-E14（--runs/ONTOLOGY_SELFTEST_RUNS 显式传入）"),
+        "审阅层自测电池 E1-E17（--runs/ONTOLOGY_SELFTEST_RUNS 显式传入）"),
     ("simulate", "signature"): (
         "skills/ontology-simulate/scripts/extract_signature.py",
         "TTL → 编译约束签名 signature.json（类/属性/受控值/规则面）"),
@@ -100,9 +100,12 @@ DISPATCH = {
     ("simulate", "ab-score"): (
         "skills/ontology-simulate/scripts/ab_score.py",
         "A/B 三臂机械判据评分 + 专家盲评聚合"),
+    ("simulate", "quick-test"): (
+        "skills/ontology-simulate/scripts/quick_test.py",
+        "IT-08 单规则快测（规则ID+最小实例→物化→三元组diff，限制⑭纪律继承），exit 0/1/2"),
     ("suite", "test"): (
         "scripts/run_suite_tests.py",
-        "统一验收电池 T0-T22（虚构示例 fixture，零副作用），exit 0/1/2"),
+        "统一验收电池 T0-T29（虚构示例 fixture，零副作用），exit 0/1/2"),
 }
 
 GROUPS = ("ingest", "model", "review", "simulate", "suite")
@@ -137,6 +140,7 @@ def print_help():
     print("    ontology_cli.py model shacl data.ttl shapes.ttl --strict")
     print("    ontology_cli.py review page --run-name 票据贴现")
     print("    ontology_cli.py simulate reason --instance inst.json --ttl ontology.ttl")
+    print("    ontology_cli.py simulate quick-test --request qt-request.json --ttl ontology.ttl")
     print("    ontology_cli.py suite test --skip-java")
     print("")
     print("退出码: 底层脚本退出码透传；未知 group/action 或脚本缺失 = 2。")
