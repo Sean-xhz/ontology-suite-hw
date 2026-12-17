@@ -45,10 +45,10 @@ SUITE_ROOT = Path(__file__).resolve().parent.parent
 DISPATCH = {
     ("ingest", "parse"): (
         "skills/ontology-ingest/scripts/parse_documents.py",
-        "I1 机械层→准备态萃取原料包（渲染+inventory+substrate，无 LLM；I2 整页转录由 vision agent 外接），exit 0/1/2"),
+        "I1 整批写入前预检+机械层→准备态萃取原料包（渲染+inventory+substrate，无 LLM；I2 由专用本地 vision agent 外接），exit 0/1/2"),
     ("ingest", "assemble"): (
         "skills/ontology-ingest/scripts/assemble_pack.py",
-        "I3 机械组装（每源件单一合并 md，按序/不丢弃/图嵌守恒 + 自校验门禁），exit 0/1/2"),
+        "I3 机械组装（按序/次数完备/比较符保真/图嵌守恒/接缝门禁；新增句交 IG1），exit 0/1/2"),
     ("model", "validate"): (
         "skills/ontology-model/scripts/validate_ontology.py",
         "L1+L2 机械校验（语法结构 + 语义启发式），exit 0/1/2"),

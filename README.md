@@ -23,7 +23,7 @@
 bash scripts/bootstrap.sh --run-tests
 
 # 2. 或单独跑验收电池（examples/ 虚构载体为 fixture，零副作用）
-python3 scripts/run_suite_tests.py             # T0-T29，exit 0 = 全过
+python3 scripts/run_suite_tests.py             # T0-T29，exit 0 = 无 FAIL（SKIP 已登记，不计失败）
 python3 scripts/run_suite_tests.py --skip-java # 无 Java 环境降级档
 
 # 3. 统一 CLI 门面（机械 backbone；LLM 编排外接）
@@ -84,7 +84,7 @@ python3 scripts/ontology_cli.py <group> <action> [args...]
   - **LibreOffice 可选**（office→PDF 全视觉渲染增强，MPL-2.0 独立子进程不感染 MIT；无则 office 退 substrate-only 纯 pip 主路径仍工作）。
   - **解析库可选性**：缺库时 `ingest parse` 降级 exit2+pip 提示，不阻塞 model/review/simulate（doctor 可选 WARN 档）。fitz/PyMuPDF 零代码路径（AGPL 不引入），pypdf[crypto]（AES）可选 extra 默认未装。
 - **Java** + Pellet/HermiT 推理机 jar（L3 一致性与 SWRL 物化；**Pellet 需 Java ≥25**、HermiT ≥17；jar 随 owlready2 pip 包内置）。无 Java 时降级 L2 并登记，不阻塞交付；R4 SHACL 与 D3c SPARQL 纯 Python 无 Java 也可跑。引擎版本/限制/降级链见 `skills/ontology-model/references/reasoner-limits.md`。
-- **node**（可选，仅 review `self_test.py` 模板 JS 语法检查项，缺失降级 skip）。
+- **node**（跑全量验收需要：review `self_test.py` 的 E9 模板 JS 检查在缺 node 时登记 SKIP，但 T13 的 app 块 `node --check` 缺 node 会记 FAIL）。
 - **CI**：`.github/workflows/tests.yml`（python 3.9/3.12 矩阵 × temurin Java 25 × node 20，消费统一验收入口）。
 
 ## 验收电池
@@ -106,7 +106,7 @@ python3 scripts/ontology_cli.py <group> <action> [args...]
 | T11 | `incremental_patch.py`（R2） | 注解/结构正例、L2 反例、回归翻转、MAJOR 守护政策、sha 错配、双跑确定性、间接类成员、规则守护与默认/全集对照 |
 | T12 | `derive_shacl.py`+`validate_shacl.py`（R4） | 派生确定性 + 计数锚、conform 正例、facet/基数/枚举/hasKey 反例、check_instance 互补对偶、契约错 |
 | T13 | D2/D4 审阅页端到端 | supply→产页 token、五类 patch→R2 引擎、sha12/裸文本反例、回归翻转 G1、内容哈希 patch_id 双跑、merge+supply 隔离 |
-| T14 | `parse_documents.py`（ingest I1） | 四文本格式 schema + substrate/rendered、图片直供、契约错、扫描页整页渲染、双跑字节等、零回写、边界矩阵、清洁 md、inventory ground truth、接缝 affordance 准备态 |
+| T14 | `parse_documents.py`（ingest I1） | 四文本格式 schema + substrate/rendered、图片直供、契约错、扫描页整页渲染、双跑字节等、零回写、边界矩阵、清洁 md、inventory ground truth、接缝 affordance 准备态、整批写入前预检（11 子例） |
 | T15 | `derive_sparql.py`（D3c） | 派生双跑字节等 + 计数锚、prepareQuery 语法 valid、graph.query 执行正例、derived 分流、参数化零泄漏 + IRI 守卫、契约错、零回写（纯 rdflib 内置 SPARQL 1.1，无 Java） |
 | T16 | `ab_score.py` 词汇表四面 + 受控值 | build_vocab 四面（类/对象属性/数据属性/SKOS Concept）补全 + `oneOf_enum` 受控值键对齐（A/B 机械判据词汇表非空） |
 | T17 | SWRL 静态 lint（L2-SWRL-LINT） | 恒假自比较（死规则 error）/ 恒真自比较（冗余 warning）/ DL-safe（head 变量须 body 绑定 error） |
@@ -118,7 +118,7 @@ python3 scripts/ontology_cli.py <group> <action> [args...]
 | T23 | 单规则快测（IT-08） | 纯函数层（keep_only/drop_all/head_matcher/⑭检测器/充分性）+ Java 实跑 ruleR3 fires + 双跑一致 + 零回写 |
 | T24 | 流程/权限形式化（D3a/b） | 纯 rdflib L2-PROCESS/PERMISSION 反例 + 票据零误杀 + SHACL ODRL 派生双跑 + 缺项检出 + Java 禁止档 SWRL 黄金用例实跑 |
 | T25 | 模拟与单规则快测回归 | 布尔与签名校验、比较失败、规则同结论、双 locale 中文往返、审阅页回读 |
-| T26 | 审阅与进料回归 | 同源中文 run 与版本隔离、快测和 D4 报告绑定、I3 转录和附件完整性 |
+| T26 | 审阅与进料回归 | 同源中文 run 与版本隔离、快测和 D4 报告绑定、I3 转录/附件完整性、比较符/重复顺序/接缝字段与新增句 IG1 分流 |
 | T27 | 套件回归 | 加密 PDF、数值 SHACL、SWRL 参数、审阅交接与流程权限、盲评、验收结算、输出保护 |
 | T28 | 入口契约 | S1 相对链接、编译签名画像政策、中英文 README 与实际 CLI 路由对齐 |
 | T29 | 分发示例与站点 | 用 CLI 重建票据审阅数据及页面，逐字节核对两份 JSON、三份 HTML，并核对站点首页的 Skill、命令和验收范围 |

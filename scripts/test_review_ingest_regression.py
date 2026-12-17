@@ -303,6 +303,7 @@ class ReviewIngestRegressionTests(unittest.TestCase):
         asset.write_bytes(data)
         image = {"name": asset.name, "bytes": len(data), "sha256": hashlib.sha256(data).hexdigest()}
         section = {"section_id": "s001", "extraction": "transcribed", "unit_type": "flow-diagram",
+                   "verification_status": "image-only-transcribed", "md_heading": "测试图样",
                    "inventory": {"items": [], "count": 0}, "pictures": [image],
                    "sensitive_flags": ["个人信息"], "text": "测试联系人：甲某。"}
         manifest = {"doc_id": "图样", "source": {"sha256": "a" * 64},
@@ -339,7 +340,8 @@ class ReviewIngestRegressionTests(unittest.TestCase):
 
     def test_only_verified_empty_sections_get_placeholder(self):
         section = {"section_id": "s001", "extraction": "transcribed", "locator": {"page": 1},
-                   "inventory": {"items": [], "count": 0}, "unit_type": "text-prose", "text": ""}
+                   "inventory": {"items": [], "count": 0}, "unit_type": "text-prose",
+                   "verification_status": "image-only-transcribed", "md_heading": "空白", "text": ""}
         manifest = {"doc_id": "空白", "source": {"sha256": "a" * 64}, "sections": [section]}
         self.write_json("manifest.json", manifest)
         proc = self.assemble(self.work)
@@ -371,6 +373,79 @@ class ReviewIngestRegressionTests(unittest.TestCase):
         proc = self.assemble(self.work)
         self.assertEqual(proc.returncode, 0, proc.stdout + proc.stderr)
         self.assertIn("装饰内容已登记", md.read_text(encoding="utf-8"))
+
+    def test_native_fidelity_and_seam_contract_reject_first_eval_gaps(self):
+        """2.2.6 首评反例：运算符、重复/顺序、接缝字段及新增句分流。"""
+        pack = self.work / "native"
+        pack.mkdir()
+        items = ["展柜交接", "条件：室温 < 25°C。", "备用箱须先登记。",
+                 "备用箱须先登记。", "归还限时 12 小时。"]
+        substrate = "## 展柜交接\n\n条件：室温 < 25°C。\n\n备用箱须先登记。\n\n备用箱须先登记。\n\n归还限时 12 小时。"
+        section = {
+            "section_id": "s001", "extraction": "transcribed", "unit_type": "text-prose",
+            "verification_status": "substrate-exact", "md_heading": "展柜交接",
+            "inventory": {"kind": "docx-paragraph", "items": items, "count": len(items)},
+            "substrate": {"text": substrate,
+                          "text_sha256": hashlib.sha256(substrate.encode("utf-8")).hexdigest()},
+            "pictures": [], "personal_info_regions": [], "sensitive_flags": [], "text": substrate,
+        }
+        manifest = {"doc_id": "hand", "source": {"sha256": "a" * 64}, "sections": [section]}
+        self.write_json("native/manifest.json", manifest)
+        proc = self.assemble(pack)
+        self.assertEqual(proc.returncode, 0, proc.stdout + proc.stderr)
+        self.assertIn("ALL_OK", proc.stdout)
+        md = pack / "hand.md"
+        good = md.read_bytes()
+
+        def replace_text(payload, old, new):
+            payload["sections"][0]["text"] = payload["sections"][0]["text"].replace(old, new, 1)
+
+        cases = []
+        sign = copy.deepcopy(manifest)
+        replace_text(sign, "< 25", "> 25")
+        cases.append((sign, "比较符"))
+        duplicate = copy.deepcopy(manifest)
+        replace_text(duplicate, "\n\n备用箱须先登记。", "")
+        cases.append((duplicate, "inventory-miss"))
+        reordered = copy.deepcopy(manifest)
+        replace_text(reordered, "条件：室温 < 25°C。\n\n备用箱须先登记。",
+                     "备用箱须先登记。\n\n条件：室温 < 25°C。")
+        cases.append((reordered, "inventory-miss"))
+        wrong_number = copy.deepcopy(manifest)
+        replace_text(wrong_number, "12 小时", "21 小时")
+        cases.append((wrong_number, "数值 12"))
+        wrong_title = copy.deepcopy(manifest)
+        wrong_title["sections"][0]["md_heading"] = "归档规则"
+        cases.append((wrong_title, "md_heading"))
+        absent_status = copy.deepcopy(manifest)
+        absent_status["sections"][0]["verification_status"] = None
+        cases.append((absent_status, "verification_status"))
+        absent_type = copy.deepcopy(manifest)
+        absent_type["sections"][0]["unit_type"] = None
+        cases.append((absent_type, "unit_type"))
+        bad_substrate = copy.deepcopy(manifest)
+        bad_substrate["sections"][0]["substrate"]["text_sha256"] = "0" * 64
+        cases.append((bad_substrate, "substrate.text_sha256"))
+        for payload, diagnostic in cases:
+            self.write_json("native/manifest.json", payload)
+            proc = self.assemble(pack)
+            self.assertEqual(proc.returncode, 1, proc.stdout + proc.stderr)
+            self.assertIn(diagnostic, proc.stdout)
+            self.assertEqual(md.read_bytes(), good)
+
+        for clause, evidence in (("主管可直接豁免。", "source-addition"),
+                                 ("临时限额 99 元。", "数值 99")):
+            payload = copy.deepcopy(manifest)
+            payload["sections"][0]["text"] += "\n\n" + clause
+            self.write_json("native/manifest.json", payload)
+            proc = self.assemble(pack)
+            self.assertEqual(proc.returncode, 0, proc.stdout + proc.stderr)
+            self.assertIn("[IG1]", proc.stdout)
+            self.assertIn(clause, proc.stdout)
+            self.assertIn(evidence, proc.stdout)
+            self.assertIn("OK_WITH_IG1_REVIEW", proc.stdout)
+            self.assertNotIn("ALL_OK", proc.stdout)
+            self.assertIn(clause, md.read_text(encoding="utf-8"))
 
 
 if __name__ == "__main__":

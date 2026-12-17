@@ -23,7 +23,7 @@ Companion agents (`agents/`): ontology-vision-extractor (ingest I2 whole-page tr
 bash scripts/bootstrap.sh --run-tests
 
 # 2. Or run the acceptance battery alone (examples/ fictional carrier as fixture, zero side-effects)
-python3 scripts/run_suite_tests.py             # T0-T29, exit 0 = all pass
+python3 scripts/run_suite_tests.py             # T0-T29, exit 0 = no FAIL (SKIPs recorded, not counted as failures)
 python3 scripts/run_suite_tests.py --skip-java # no-Java environment (degraded tier)
 
 # 3. Unified CLI facade (mechanical backbone; LLM orchestration stays external)
@@ -84,7 +84,7 @@ python3 scripts/ontology_cli.py <group> <action> [args...]
   - **LibreOffice optional** (office→PDF full visual render enhancement, MPL-2.0 independent subprocess does not infect MIT; without it office degrades to the substrate-only pure-pip main path, which still works).
   - **Parsing-lib optionality**: if a library is missing, `ingest parse` degrades to exit 2 + a pip hint and does not block model/review/simulate (doctor optional-WARN tier). fitz/PyMuPDF is a zero-code path (AGPL, not introduced); pypdf[crypto] (AES) is an optional extra not installed by default.
 - **Java** + Pellet/HermiT reasoner jars (L3 consistency & SWRL materialization; **Pellet requires Java ≥25**, HermiT ≥17; jars ship inside the owlready2 pip package). Without Java, scripts degrade to L2 and register the downgrade — delivery is not blocked; R4 SHACL and D3c SPARQL are pure Python and run without Java too. Engine versions/limits/downgrade chain: `skills/ontology-model/references/reasoner-limits.md`.
-- **node** (optional, only the review `self_test.py` template-JS syntax check; missing degrades to skip).
+- **node** (needed for the full acceptance battery: review `self_test.py` E9 template-JS check registers SKIP without node, but T13's app-block `node --check` records FAIL without it).
 - **CI**: `.github/workflows/tests.yml` (python 3.9/3.12 matrix × temurin Java 25 × node 20, consumes the unified acceptance entry).
 
 ## Acceptance battery
@@ -106,7 +106,7 @@ python3 scripts/ontology_cli.py <group> <action> [args...]
 | T11 | `incremental_patch.py` (R2) | annotation/structural positives, L2 negative, regression flip, MAJOR-guard policy, sha mismatch, double-run determinism, inherited membership, executable rule guards, subset vs. full regression |
 | T12 | `derive_shacl.py`+`validate_shacl.py` (R4) | derivation determinism + count anchors, conform positives, facet/cardinality/enum/hasKey negatives, check_instance complementarity dual, contract errors |
 | T13 | D2/D4 review-page end-to-end | supply→page tokens, five patch classes→R2 engine, sha12/bare-literal negatives, regression-flip G1, content-hash patch_id double-run, merge+supply isolation |
-| T14 | `parse_documents.py` (ingest I1) | four text formats schema + substrate/rendered, image direct-supply, contract errors, scanned-page whole-page render, double-run byte-equality, zero-writeback, boundary matrix, clean md, inventory ground truth, seam affordance prepared state |
+| T14 | `parse_documents.py` (ingest I1) | four text formats schema + substrate/rendered, image direct-supply, contract errors, scanned-page whole-page render, double-run byte-equality, zero-writeback, boundary matrix, clean md, inventory ground truth, seam affordance prepared state, whole-batch pre-write preflight (11 subcases) |
 | T15 | `derive_sparql.py` (D3c) | derivation double-run byte-equality + count anchor, prepareQuery syntax valid, graph.query execution positives, derived routing, parameterization zero leakage + IRI guard, contract errors, zero-writeback (pure rdflib built-in SPARQL 1.1, no Java) |
 | T16 | `ab_score.py` vocabulary four faces + controlled values | build_vocab four faces (class/object-property/data-property/SKOS Concept) completed + `oneOf_enum` controlled-value key aligned (A/B mechanical-scoring vocabulary non-empty) |
 | T17 | SWRL static lint (L2-SWRL-LINT) | always-false self-comparison (dead rule, error) / always-true self-comparison (redundant, warning) / DL-safe (head vars must be body-bound, error) |
@@ -118,7 +118,7 @@ python3 scripts/ontology_cli.py <group> <action> [args...]
 | T23 | single-rule quick-test (IT-08) | pure-function layer (keep_only/drop_all/head_matcher/limit-14 detector/sufficiency) + Java run ruleR3 fires + double-run consistency + zero-writeback |
 | T24 | process/permission formalization (D3a/b) | pure-rdflib L2-PROCESS/PERMISSION negatives + bill zero-false-positive + SHACL ODRL derivation double-run + missing-field detection + Java prohibition SWRL golden-case run |
 | T25 | simulation and single-rule quick-test regressions | boolean and signature validation, failed comparisons, shared rule heads, UTF-8 round trips under two locales, review-page readback |
-| T26 | review and intake regressions | same-origin isolation for Chinese run names and revisions, quick-test and D4 report binding, I3 transcript and attachment integrity |
+| T26 | review and intake regressions | same-origin isolation for Chinese run names and revisions, quick-test and D4 report binding, I3 transcript/attachment integrity, comparison/duplicate-order/seam-field gates, and added-sentence IG1 routing |
 | T27 | suite regressions | encrypted PDF, numeric SHACL, SWRL arguments, review handoff and process permissions, blind scoring, acceptance accounting, and protected outputs |
 | T28 | entry contracts | relative S1 link, compiler signature policy, and Chinese and English README parity with CLI routes |
 | T29 | distribution examples and site | Rebuild the bill review data and page with the CLI, compare both JSON files and all three HTML files byte for byte, and check the skills, commands and test range on the site. |

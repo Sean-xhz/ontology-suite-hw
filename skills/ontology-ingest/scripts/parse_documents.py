@@ -14,6 +14,8 @@ ontology-model/references/s1-handoff-contract.md。机械层无条件保图（fa
 
 机械层三职责（不产最终正文）
 ------------------------------
+0. 整批预检：任何解析/写入前核对全部输入、净化后 doc_id 唯一性及所有既有输出冲突；
+   --force 不豁免同批碰撞。运行期解析异常不做全批事务回滚承诺。
 1. 渲染：PDF 每页→PNG（pypdfium2，BSD/Apache，避 fitz AGPL）；图片直供；office（pptx/docx/xlsx）
    若 LibreOffice 可用→PDF→页图（可选增强，跨平台全视觉保真），否则 substrate-only。
 2. inventory（完整性 ground truth，交叉校验防 LLM 漏字）：PDF 文本层 / XLSX 单元格 /
@@ -65,7 +67,7 @@ import sys
 import tempfile
 
 PACK_SCHEMA_VERSION = "2.1"
-SCRIPT_VERSION = "2.1"
+SCRIPT_VERSION = "2.2"
 DEFAULT_RENDER_SCALE = 2.0
 
 # 扩展名 → source_type 路由（图片以 Pillow 可读为准）
@@ -882,6 +884,50 @@ def build_pack(doc_id, basename, src_sha, src_size, res, authority, sensitivity,
 
 # ============================================================ main
 
+def preflight_batch(inputs, out_root, explicit_doc_id=None, force=False):
+    """在任何解析/写入前核对整批输入、净化后 doc_id 与全部输出守卫。"""
+    plans = []
+    for path in inputs:
+        if not os.path.isfile(path):
+            raise ValueError("文件不存在：%s" % path)
+        ext = os.path.splitext(path)[1].lower()
+        if ext not in EXT_TYPE:
+            raise ValueError("不支持的格式：%s（支持 pdf/docx/xlsx/pptx/图片）" % ext)
+        src = os.path.realpath(path)
+        basename = os.path.basename(src)
+        doc_id = sanitize_doc_id(explicit_doc_id) if explicit_doc_id else sanitize_doc_id(
+            os.path.splitext(basename)[0])
+        pack_dir = os.path.join(out_root, doc_id)
+        pack_real = os.path.realpath(pack_dir)
+        root_real = os.path.realpath(out_root)
+        if not (pack_real == root_real or pack_real.startswith(root_real + os.sep)):
+            raise ValueError("包目录越界（doc-id 路径净化守卫）：%s" % pack_dir)
+        if pack_real == src:
+            raise ValueError("输出不得等于源文档：%s" % pack_dir)
+        plans.append({"path": path, "src": src, "ext": ext, "stype": EXT_TYPE[ext],
+                      "basename": basename, "doc_id": doc_id, "pack_dir": pack_dir,
+                      "before": file_sha256(src), "src_size": os.path.getsize(src)})
+
+    by_id = {}
+    for plan in plans:
+        # 大小写折叠做跨平台保守判重，避免 macOS 默认文件系统上的同包覆盖。
+        by_id.setdefault(plan["doc_id"].casefold(), []).append(plan)
+    collisions = [rows for rows in by_id.values() if len(rows) > 1]
+    if collisions:
+        detail = "；".join("%s <= %s" % (rows[0]["doc_id"],
+                                     ", ".join(row["basename"] for row in rows)) for rows in collisions)
+        raise ValueError("批量 doc_id 碰撞（净化后标识）：%s；请改文件名或分批逐文件 --doc-id，--force 不豁免同批碰撞" % detail)
+
+    # 所有既有输出冲突也在第一份解析前检查；运行期解析异常不宣称全批事务回滚。
+    for plan in plans:
+        pack_dir = plan["pack_dir"]
+        if os.path.lexists(pack_dir) and not os.path.isdir(pack_dir):
+            raise ValueError("包路径已存在且不是目录：%s" % pack_dir)
+        if os.path.isdir(pack_dir) and os.listdir(pack_dir) and not force:
+            raise ValueError("包目录已存在且非空（再解析守卫，护转录回填层）：%s；--force 覆盖" % pack_dir)
+    return plans
+
+
 def main():
     ap = argparse.ArgumentParser(description="ontology-ingest 保真进料机械层（渲染+inventory+substrate，无 LLM）")
     ap.add_argument("inputs", nargs="+", help="输入文档（pdf/docx/xlsx/pptx/图片）")
@@ -904,38 +950,23 @@ def main():
     if args.doc_id and len(args.inputs) > 1:
         sys.stderr.write("exit 2: --doc-id 仅适用单文档输入\n")
         sys.exit(2)
-    for p in args.inputs:
-        if not os.path.isfile(p):
-            sys.stderr.write("exit 2: 文件不存在：%s\n" % p)
-            sys.exit(2)
-        ext = os.path.splitext(p)[1].lower()
-        if ext not in EXT_TYPE:
-            sys.stderr.write("exit 2: 不支持的格式：%s（支持 pdf/docx/xlsx/pptx/图片）\n" % ext)
-            sys.exit(2)
 
     out_root = args.output_dir or os.path.join(os.getcwd(), "萃取原料包")
+    try:
+        plans = preflight_batch(args.inputs, out_root, args.doc_id, args.force)
+    except (OSError, ValueError) as exc:
+        sys.stderr.write("exit 2: %s\n" % exc)
+        sys.exit(2)
+    print("整批预检通过：%d 文档，doc_id 唯一且全部输出守卫通过" % len(plans))
     ok = 0
-    for p in args.inputs:
-        src = os.path.realpath(p)
-        ext = os.path.splitext(p)[1].lower()
-        stype = EXT_TYPE[ext]
-        before = file_sha256(src)
-        src_size = os.path.getsize(src)
-        basename = os.path.basename(src)
-        doc_id = sanitize_doc_id(args.doc_id) if args.doc_id else sanitize_doc_id(os.path.splitext(basename)[0])
-        pack_dir = os.path.join(out_root, doc_id)
-        # F18：包目录包含守卫——doc_id 净化后 realpath 仍须落在 out_root 内（防路径穿越）
-        _pack_real = os.path.realpath(pack_dir)
-        _root_real = os.path.realpath(out_root)
-        if not (_pack_real == _root_real or _pack_real.startswith(_root_real + os.sep)):
-            sys.stderr.write("exit 2: 包目录越界（doc-id 路径净化守卫）：%s\n" % pack_dir)
-            sys.exit(2)
-        if os.path.realpath(pack_dir) == src:
-            sys.stderr.write("exit 2: 输出不得等于源文档：%s\n" % pack_dir)
-            sys.exit(2)
-        if os.path.isdir(pack_dir) and os.listdir(pack_dir) and not args.force:
-            sys.stderr.write("exit 2: 包目录已存在且非空（再解析守卫，护转录回填层）：%s；--force 覆盖\n" % pack_dir)
-            sys.exit(2)
+    for plan in plans:
+        src = plan["src"]
+        stype = plan["stype"]
+        before = plan["before"]
+        src_size = plan["src_size"]
+        basename = plan["basename"]
+        doc_id = plan["doc_id"]
+        pack_dir = plan["pack_dir"]
         with tempfile.TemporaryDirectory(prefix="ingest_pages_") as render_dir:
             handler = HANDLERS[stype]
             try:

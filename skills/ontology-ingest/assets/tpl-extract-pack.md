@@ -11,7 +11,7 @@
 
 ## 一、输出结构
 
-默认落 `cwd/萃取原料包/<doc_id>/`（**不进 skill 目录、不覆盖权威、不进 run 目录除非 I0 指定受控 run**）。批量输入时每文档独立包子目录（**同 stem 不同格式会 doc_id 碰撞→再解析守卫 exit 2，批量须 distinct 文件名或 --doc-id**）。
+默认落 `cwd/萃取原料包/<doc_id>/`（**不进 skill 目录、不覆盖权威、不进 run 目录除非 I0 指定受控 run**）。批量输入时每文档独立包子目录。I1 在任何解析/写入前对整批做预检：净化后 doc_id（大小写折叠）唯一、路径边界安全、所有目标包目录不存在或为空；同批重名或任一既有非空目录无 `--force` → exit 2 且零包落盘。`--force` 只豁免既有包，不豁免同批碰撞。预检通过后的运行期解析异常仍可能保留前序成功包，不等同全批事务。
 
 ```text
 萃取原料包/<doc_id>/
@@ -42,7 +42,7 @@
     "authority": "正式制度|专家口述|二手转述|未登记"
   },
   "parser": {
-    "name": "parse_documents.py", "script_version": "2.0",
+    "name": "parse_documents.py", "script_version": "2.2",
     "library": "<主解析库==版本 + pypdfium2==版本（PDF）>",
     "render_scale": 2.0, "libreoffice_render": false
   },
@@ -64,7 +64,7 @@
     "unit_type": "text-prose|table|flow-diagram|ui-interaction|architecture-diagram|chart|decoration|mixed|other|null（I2 填）",
     "verification_status": "substrate-exact|render-transcribed|image-only-transcribed|null（I2 填）",
     "personal_info_regions": [{"region": "…", "kind": "人名|证件号|联系方式|机构名歧义", "reading": "照录原文"}],
-    "md_heading": "…LLM 实际清洁 md 标题|null（I2 填，溯源桥接）",
+    "md_heading": "…LLM 实际清洁 md 单行标题|null（仅准备态；I2 必填非空）",
     "text": null,
     "text_sha256": null,
     "transcribe_meta": null
@@ -102,9 +102,9 @@
 | `sections[].text` | I2 前=null；I2 后=LLM 清洁布局保真转录 md。`text_sha256`=sha256(text)（转录锚）；null 节 text_sha256=null |
 | `sections[].transcribe_meta` | I2 回填后=`{agent, model_alias, backfilled_at, transcribe_sha256}`；回填前=null。**时间戳只在此层出现**（canonical 包零时间戳） |
 | `sections[].unit_type` | **形态维**（s1-handoff-contract §一）：text-prose/table/flow-diagram/ui-interaction/architecture-diagram/chart/decoration/mixed/other。与 semantic_hint（内容特征）**正交**。I2 LLM 转录副产品（机械分不了形态）；准备态=null。**fail-safe**：分类只驱动清洁 md 呈现，机械无条件保图，误判不丢内容（§1.2） |
-| `sections[].verification_status` | **置信度元数据**（s1-handoff-contract §三）：substrate-exact（机械精确底）/render-transcribed（渲染+inventory 交叉校验）/image-only-transcribed（无 ground truth，IG1 人核兜底）。I2 按 substrate_used+inventory.items 设；准备态=null。S1/G1 消费校准怀疑度 |
+| `sections[].verification_status` | **置信度元数据**（s1-handoff-contract §三）：substrate-exact（机械精确底，I3 要求 substrate 非空）/render-transcribed（渲染+inventory 交叉校验）/image-only-transcribed（无 ground truth，IG1 人核兜底）。I2 按 substrate_used+inventory.items 设；准备态=null；I3 收卷必须为三值之一。S1/G1 消费校准怀疑度 |
 | `sections[].personal_info_regions` | **个人信息精确位**（s1-handoff-contract §四）：[{region, kind, reading}]，照录不脱敏（登记位非脱敏），S2 精确脱敏 checklist。准备态=[]；水印个人标识进 not_transcribed 不进此字段 |
-| `sections[].md_heading` | **溯源桥接**（s1-handoff-contract §五）：LLM 实际清洁 md 语义标题（区别于机械 heading，PDF 机械 heading=页号）。I2 填；准备态=null。I3 机械组装（assemble_pack.py）按 sections 序拼接，节序↔manifest 一一对应由脚本构造保证 |
+| `sections[].md_heading` | **溯源桥接**（s1-handoff-contract §五）：LLM 实际清洁 md 单行语义标题（区别于机械 heading，PDF 机械 heading=页号）。I2 填；准备态=null。转录首个非空行是 ATX 标题时，I3 断言其归一化文本与 md_heading 一致；首行非标题时才可由组装脚本补 `## md_heading`，不得用机械 heading/section_id 兜底。I3 按 sections 序拼接，节序↔manifest 一一对应 |
 | `term_candidates` | **结构种子**（§四）：章节标题串+表格首行单元格串+substrate ATX 标题串，freq=全包精确匹配计数，source 标来源。**不做中文分词**（S1「≥3 次名词强制登记」是主会话职责，脚本不越权萃取） |
 | `gaps` | gap 是产物不是失败（exit 0 仍登记）；kind 枚举见上；`uncertain-reading`=I2 识别存疑候选读法（IG1 人核）；`inventory-miss`=完整性交叉校验缺失项；resolution pending→resolved |
 | `conflicts` | **保留空位**：跨文档冲突是 S1 主会话职责，单文档解析不可检出 |
@@ -179,10 +179,12 @@
 
 **转录纪律**（prompt-vision-extract.md page-transcribe 模式权威）：整页布局感知（读渲染图重建视觉结构，非逐字堆砌）；substrate 存在时**文本取 substrate 精确值**（避免 OCR 误差），LLM 只做结构重建（语义分组/层级/多行保全）；多列按 x 坐标分区；水印/装饰/二维码识别不转录（not_transcribed）；模糊处登记候选读法**绝不猜测定值**（uncertain）；个人标识照录但标记（personal_info_present + personal_info_regions 精确位，脱敏在 S1→S2）；**形态分类 fail-safe**（unit_type 只驱动呈现，拿不准保图保守，s1-handoff-contract §1.2）；**图样保真**（flow-diagram/ui-interaction/architecture-diagram/chart 嵌原图+图内文字照录，拓扑解读留 S1，不拍平成有序步骤）。
 
+**委托身份与执行位置前提**：Agent 调用必须显式 `subagent_type="ontology-vision-extractor"`，省略 `isolation` 走默认本地执行；禁止用 prompt 中的角色名代替实际角色，禁止 `worktree`/`remote`。run-manifest 留每次调用的角色、位置、call id/错误与重试、model alias。真实业务包缺专用角色或本地执行宿主证据时 IG1 不得放行；子代理自报身份不算证据。
+
 **主会话回填序列**（I2，SKILL.md 登记）：
 1. 校验 schema_version==1.1 + mode==page-transcribe + section_id 存在且 extraction=="prepared" + source_sha256 匹配 manifest rendered_image/pictures sha（substrate-only 单元 source_image=null 跳过 sha 校验）+ unit_type ∈ 词表（s1-handoff-contract §1.1）。
 2. text=transcription（清洁 md）、extraction="transcribed"、transcribe_meta 落位（agent/model_alias/backfilled_at/transcribe_sha256）、text_sha256=sha256(text)；**unit_type/md_heading/personal_info_regions 落位**（agent 产出）；**verification_status 主会话设**（substrate_used→substrate-exact；render+inventory.items 非空→render-transcribed；inventory.items=[]→image-only-transcribed）。
-3. **完整性交叉校验**（§五.1）：inventory.items 逐项归一化后须出现在 transcription；缺失→gap（kind=inventory-miss，pending IG1）或重转录。substrate 单元另核 substrate.text 关键 token 覆盖。
+3. **完整性交叉校验**（§五.1）：inventory.items 按归一化出现次数核对；DOCX 原生段落另按源序逐项消费，重复段不能由同一处正文充数；比较符保留参与匹配。缺失/反转→gap（kind=inventory-miss，pending IG1）或重转录。原生文本外的新增句只登记 IG1 复核，不自动改写。
 4. **机械层零触碰**——rendered_image/substrate/inventory/pictures 的 sha 锚复核未被改动（LLM 只填 text/transcribe_meta，不改机械字段）。
 5. uncertain 保留进 gaps（kind=uncertain-reading，note 挂候选读法），IG1 呈报人核。
 6. 将 not_transcribed 与 empty_reason 记录到 transcribe_meta。确证空白用 blank，全为装饰用 decoration 并逐处说明；存疑单元保留 uncertain。personal_info_present=true→sensitive_flags 追加「个人信息」+ **personal_info_regions 落位**（S2 精确脱敏 checklist，s1-handoff-contract §四）。
@@ -194,8 +196,9 @@
 - 图样节须嵌入本节实际附件。核对 section 和 manifest 中的附件记录、磁盘文件字节数与 SHA-256。标记个人信息时须登记位置、类别和正文里的原文。
 - 完整性未通过时 exit 1，保留该包已有 MD。检查全过且 manifest 在组装期间保持一致时，以原子替换生成最终 MD。
 
-- **inventory 覆盖**：对每节 inventory.items 每项，归一化后检查是否为 transcription 归一化文本的子串；缺失项→gap（inventory-miss，locator 挂节，note 挂缺失 token）。**归一化配方（成文，防误剥致伪报）**：NFKC + 小写 → **只剥已知 HTML 标签**（`<br>` 换行 + 内联 `b|i|u|em|strong|sub|sup|p|span`，标签剥但内容留）→ 保留 `数字 / 拉丁字母 / 中文 / % / 小数点`（剥其余标点空白）。**禁用宽泛 `<[^>]+>` 剥标签**——PDF 内容性比较运算符（如 `<50万` 的 `<`）会被误剥致伪报缺失。保留拉丁字母比纯 CJK+数字更严（能抓漏掉的产品代码/英文词）。**判内容完备性非语义准确**（运算符对错/读法歧义留 IG1 人核，inventory 覆盖只判 token 在场）。
-- **substrate 覆盖**（DOCX/XLSX/PPTX）：substrate.text 的段落/单元格关键 token 同法核对（substrate 是精确文本 ground truth，LLM 结构重建不得丢内容）。
+- **inventory 次数与顺序覆盖**：对每节 inventory.items 归一化后按出现次数核对；`docx-paragraph` 另按源序逐项消费（游标单调前移），同一处正文不能满足两条重复记录，交换原生段落也判缺失。其他格式不强行约束视觉重排顺序，但至少满足各项次数。缺失→exit 1（保留旧 MD），主会话另登记 gap（inventory-miss，locator 挂节，note 挂缺失 token）或重转录。
+- **比较符/数值与新增句分流**：**归一化配方**＝NFKC + 小写 → **只剥已知 HTML 标签**（`<br>` + `b|i|u|em|strong|sub|sup|p|span`，剥标签留内容）→ 保留 `数字 / 拉丁字母 / 中文 / % / 小数点 / < > ≤ ≥ = ≠`。禁用宽泛 `<[^>]+>` 剥标签。源项比较符反转或数值变化会破坏覆盖，exit 1；原生文本外的新增句连同其中数值/比较符以 `[IG1] source-addition` 输出，summary=`OK_WITH_IG1_REVIEW`，不机械判真、不静默删除。image-only 无原生参照时不伪做新增句比对。
+- **substrate 覆盖与零触碰**（DOCX/XLSX/PPTX）：substrate.text 的段落/单元格关键 token 同法核对；`substrate.text_sha256` 与实际原生正文不符时 exit 1。substrate 是精确文本 ground truth，LLM 结构重建不得丢内容或改机械锚。
 - **诚实边界**：image-only 页（inventory.items=[]）机械无法比对图内容漏转录——保证＝**整页渲染图必呈现给 LLM（无静默跳过，主修复）+ IG1 用户目视复核**（对照源件）。可选 macOS Vision OCR 提供图文字 inventory assist（平台特定，OCR 有误读，非硬保证，登记为 assist 非 ground truth）。
 - 交叉校验是**护栏非权威**：缺失登记 gap 供人核，不自动改 LLM 转录（避免机械误判覆盖正确转录）；IG1 用户裁定。
 
@@ -205,13 +208,13 @@
 |---|---|---|
 | **0** | 全部准备成功 | gap 登记不阻塞（gap 是产物不是失败）；image-only 页/内嵌图正常登记待 I2 |
 | **1** | 语义阻断（integrity） | 零回写断言失败（源 sha before≠after） |
-| **2** | 输入错 | 缺文件/不支持扩展名/坏文件解析异常/输出==源 realpath/已有非空包目录无 --force（含同 stem 碰撞）/缺解析渲染库（懒 import ImportError→pip 提示）/AES DependencyError/密码错 |
+| **2** | 输入错 | 缺文件/不支持扩展名/同批净化后 doc_id 碰撞/任一目标准备包既有冲突（以上整批写入前预检）/坏文件解析异常/输出==源 realpath/缺解析渲染库/AES DependencyError/密码错 |
 
 ## 七、纪律（不可绕过）
 
 1. **零时间戳**：canonical 准备态包（MD+manifest）内任何 now()/mtime/随机 id 都是确定性漏洞；解析时刻由主会话记 run-manifest（I0 开卷带日期）。时间戳只在 transcribe_meta（回填后非 canonical 层）。
 2. **零回写**：源文档 sha256 前后断言（before==after，否则 exit 1）；输出 realpath 碰撞守卫（输出不得等于任何输入，exit 2）。
-3. **再解析守卫**：输出子目录已存在且非空→exit 2（护 I2 转录回填层不被重解析冲掉）；`--force` 显式覆盖。
+3. **整批预检与再解析守卫**：先核完全部输入和同批 doc_id，再核对所有输出子目录；任一已存在且非空无 `--force` → exit 2，且不得写入前序包。`--force` 显式覆盖既有包，但不允许同批两个源件写同一 doc_id。预检后的运行期解析失败不做全批回滚承诺。
 4. **照录不脱敏**：解析层保真转录（阈值照录不模糊化），脱敏在 model S1→S2（sensitivity-rules §四）；解析层只做登记位（sensitivity.level + 节级 sensitive_flags）。真实业务包必须受控 run 目录（I0 确认）。
 5. **机械/LLM 分界反转但纪律保留**：I1 机械 CLI **不调 LLM**（产 canonical 准备态包）；I2 LLM 经**只读 agent** 整页转录（零臆造，模糊登记候选读法）；I3 交叉校验**机械**（inventory 覆盖断言）。分界不塌陷——机械不产最终正文，LLM 不改机械字段。
 6. **不变量：无静默跳过**——任何视觉单元（PDF 页/幻灯片/图片/内嵌图）都渲染成图或备 substrate 交 I2 转录。**无 mechanical-only 误路由分支**（薄文本层+大图页不得静默丢失）。

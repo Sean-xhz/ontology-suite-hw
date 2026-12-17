@@ -12,8 +12,10 @@
 - 图嵌规范化：转录中间态 `![[attachments/x]]` → 最终 `![[x]]` 裸文件名（Obsidian 全局解析约定）。
 - 机器元数据全在 manifest，md 正文清洁无机器锚。
 
-机械门禁（exit 1）：转录正文、源 inventory、图样附件及个人信息位置，以及输出顺序和图嵌守恒。
-全部检查通过后原子替换 MD。组装期间校验 manifest 未被改动。
+机械门禁（exit 1）：转录正文、源 inventory 出现次数/原生段落顺序、比较符、图样附件、
+个人信息位置、接缝字段，以及输出顺序和图嵌守恒。全部硬检查通过后原子替换 MD。
+原生文本外的新增句以 [IG1] 输出人审事项（不机械删改）；summary=OK_WITH_IG1_REVIEW。
+组装期间校验 manifest 未被改动。
 
 用法：
     python3 assemble_pack.py PACK_DIR...          # 一个或多个 pack 目录（各含 manifest.json）
@@ -37,6 +39,9 @@ WIKI_EMBED_RE = re.compile(r"!\[\[([^\]\r\n]+)\]\]")
 INLINE_HTML_RE = re.compile(r"</?(?:br|b|i|u|em|strong|sub|sup|p|span)\b[^<>]*>", re.I)
 DIAGRAM_TYPES = {"flow-diagram", "ui-interaction", "architecture-diagram", "chart"}
 UNIT_TYPES = DIAGRAM_TYPES | {"text-prose", "table", "decoration", "mixed", "other"}
+VERIFICATION_TYPES = {"substrate-exact", "render-transcribed", "image-only-transcribed"}
+COMPARISON_RE = re.compile(r"[<>≤≥=≠]")
+NUMBER_RE = re.compile(r"\d+(?:\.\d+)?")
 ANCHOR_RE = re.compile(
     r"\[s\d{3}\]|<!--\s*(locator|extraction|sensitive)|\btext_sha256\b|"
     r"\bextraction\s*[:=]\s*(prepared|transcribed)|\bsensitive_flags\b"
@@ -87,8 +92,56 @@ def norm(md):
 
 
 def norm_inventory(text):
+    """源文本覆盖归一化：去版式差异，但保留数值、小数点与比较运算符。"""
     text = INLINE_HTML_RE.sub("", unicodedata.normalize("NFKC", text).lower())
-    return "".join(ch for ch in text if ch.isalnum() or ch in "%.")
+    return "".join(ch for ch in text if ch.isalnum() or ch in "%.<>≤≥=≠")
+
+
+def leading_heading(md):
+    """返回正文首个非空行上的 ATX 标题；首行不是标题时返回 None。"""
+    for line in md.splitlines():
+        if not line.strip():
+            continue
+        match = HEAD_RE.match(line)
+        return match.group(2).strip() if match else None
+    return None
+
+
+def source_additions(text, source_items, substrate):
+    """列出原生文本中找不到的转录句；只呈 IG1 复核，不机械判定语义真伪。"""
+    reference = norm_inventory("\n".join(([substrate] if substrate else []) + list(source_items)))
+    if not reference:
+        return []
+    additions = []
+    body = WIKI_EMBED_RE.sub("", text)
+    for raw_line in body.splitlines():
+        line = raw_line.strip()
+        if not line:
+            continue
+        # 列表编号和标题标记是结构重建，不参与新增句判定；比较符本身保留。
+        line = re.sub(r"^#{1,6}[ \t]+", "", line)
+        line = re.sub(r"^(?:[-+*]|\d+[.)])[ \t]+", "", line)
+        for clause in re.findall(r"[^。！？；\r\n]+[。！？；]?", line):
+            display = clause.strip()
+            key = norm_inventory(display)
+            if not key or key == "图内文字照录" or key in reference:
+                continue
+            if display not in additions:
+                additions.append(display)
+    return additions
+
+
+def addition_review(clause):
+    """把新增句及其数值/比较符线索转成明确的 IG1 人审事项。"""
+    evidence = []
+    numbers = NUMBER_RE.findall(clause)
+    comparisons = COMPARISON_RE.findall(clause)
+    if numbers:
+        evidence.append("数值 " + ", ".join(numbers))
+    if comparisons:
+        evidence.append("比较符 " + " ".join(comparisons))
+    suffix = "（" + "；".join(evidence) + "）" if evidence else ""
+    return "source-addition：新增句%s「%s」未见于原生文本；IG1 对照源件确认后才可喂入 S1" % (suffix, clause)
 
 
 def pending_for_section(section, gap):
@@ -105,30 +158,47 @@ def pending_for_section(section, gap):
 
 
 def validate_section(section, attachments, pack_dir, gaps):
-    """核对 I2 回填与 I1 源证据，返回节级诊断。"""
+    """核对 I2 回填与 I1 源证据，返回（硬错误，IG1 新增句复核项）。"""
     text = section.get("text")
     if not isinstance(text, str):
-        return ["缺少转录正文 text（须为字符串）"]
-    errors = []
+        return ["缺少转录正文 text（须为字符串）"], []
+    errors, reviews = [], []
     meta = section.get("transcribe_meta") or {}
     unit_type = section.get("unit_type")
+    verification = section.get("verification_status")
     inventory = section.get("inventory")
     items = inventory.get("items") if isinstance(inventory, dict) else None
     if inventory is not None and (
             not isinstance(items, list) or not all(isinstance(item, str) for item in items)
             or inventory.get("count", len(items)) != len(items)):
-        return ["inventory 无效或计数不符"]
+        return ["inventory 无效或计数不符"], []
     if inventory and inventory.get("items_sha256"):
         raw_items = json.dumps(items, ensure_ascii=False, sort_keys=True, separators=(",", ":"))
         if hashlib.sha256(raw_items.encode("utf-8")).hexdigest() != inventory["items_sha256"]:
             errors.append("inventory.items_sha256 不符")
-    substrate = (section.get("substrate") or {}).get("text") or ""
+    substrate_info = section.get("substrate") or {}
+    substrate = substrate_info.get("text") or ""
+    substrate_digest = substrate_info.get("text_sha256")
+    if (substrate_digest is not None
+            and substrate_digest != hashlib.sha256(substrate.encode("utf-8")).hexdigest()):
+        errors.append("substrate.text_sha256 与原生正文不符")
     embedded = section.get("pictures") or []
     pics = list(embedded)
     if section.get("rendered_image"):
         pics.append(section["rendered_image"])
-    if (unit_type is not None or pics) and unit_type not in UNIT_TYPES:
-        errors.append("unit_type 无效或含图节未标注")
+    if unit_type not in UNIT_TYPES:
+        errors.append("unit_type 缺失或无效（收卷须为 9 值之一）")
+    if verification not in VERIFICATION_TYPES:
+        errors.append("verification_status 缺失或无效（收卷须为三值之一）")
+    elif verification == "substrate-exact" and not substrate.strip():
+        errors.append("verification_status=substrate-exact 但缺少原生 substrate")
+    md_heading = section.get("md_heading")
+    if not isinstance(md_heading, str) or not md_heading.strip() or re.search(r"[\r\n]", md_heading):
+        errors.append("md_heading 缺失或无效（收卷须为单行实际语义标题）")
+    else:
+        actual = leading_heading(text)
+        if actual is not None and norm_inventory(actual) != norm_inventory(md_heading):
+            errors.append("md_heading 与转录首个实际标题不一致：%s ≠ %s" % (md_heading, actual))
     digest = section.get("text_sha256")
     if digest is not None and digest != hashlib.sha256(text.encode("utf-8")).hexdigest():
         errors.append("text_sha256 与转录正文不符")
@@ -146,12 +216,39 @@ def validate_section(section, attachments, pack_dir, gaps):
         elif (pics or items is None) and not (decoration or (reason == "blank" and not embedded)):
             errors.append("空正文缺已核对的空白或装饰登记")
 
-    # I1 的 inventory 已包含原生段落、单元格或 shape 文本。无 inventory 时检查原生正文。
+    # DOCX 原生段落按出现次数与顺序逐项消费；其他格式至少按归一化出现次数核对。
     source_items = items or (substrate.splitlines() if substrate.strip() else [])
-    missing = sum(1 for item in source_items
-                  if norm_inventory(item) and norm_inventory(item) not in normalized)
-    if missing:
-        errors.append("inventory-miss：%d 项源文本未覆盖" % missing)
+    entries = [(item, norm_inventory(item)) for item in source_items if norm_inventory(item)]
+    missing_items = []
+    if inventory and inventory.get("kind") == "docx-paragraph":
+        cursor = 0
+        for item, key in entries:
+            index = normalized.find(key, cursor)
+            if index < 0:
+                missing_items.append(item)
+            else:
+                cursor = index + len(key)
+    else:
+        required = {}
+        originals = {}
+        for item, key in entries:
+            required[key] = required.get(key, 0) + 1
+            originals.setdefault(key, item)
+        for key, count in required.items():
+            missing_items.extend([originals[key]] * max(0, count - normalized.count(key)))
+    if missing_items:
+        errors.append("inventory-miss：%d 项源文本出现次数不足、顺序不符或未覆盖" % len(missing_items))
+        for item in missing_items[:3]:
+            evidence = []
+            numbers = NUMBER_RE.findall(item)
+            comparisons = COMPARISON_RE.findall(item)
+            if numbers:
+                evidence.append("数值 " + ", ".join(numbers))
+            if comparisons:
+                evidence.append("比较符 " + " ".join(comparisons))
+            if evidence:
+                errors.append("源项保真差异（%s）：%s" % ("；".join(evidence), item))
+    reviews.extend(addition_review(clause) for clause in source_additions(text, source_items, substrate))
 
     section_images = {}
     root = os.path.realpath(os.path.join(pack_dir, "attachments"))
@@ -187,7 +284,7 @@ def validate_section(section, attachments, pack_dir, gaps):
             or not norm_inventory(row["reading"])
             or norm_inventory(row["reading"]) not in normalized for row in regions):
         errors.append("个人信息区域须含位置、类别及正文原文")
-    return errors
+    return errors, reviews
 
 
 def assemble_one(pack_dir):
@@ -220,11 +317,13 @@ def assemble_one(pack_dir):
             raise ValueError("输出 MD 必须是与原件和 manifest 不同的普通文件")
     attachments = {entry["name"]: entry for entry in m.get("attachments", [])}
     gaps = m.get("gaps", [])
-    section_errors = [(s["section_id"], validate_section(s, attachments, pack_dir, gaps)) for s in secs]
+    validated = [(s["section_id"], validate_section(s, attachments, pack_dir, gaps)) for s in secs]
+    section_errors = [(sid, result[0]) for sid, result in validated]
+    reviews = [(sid, review) for sid, result in validated for review in result[1]]
     failures = [("%s：%s" % (sid, "；".join(errors)), False)
                 for sid, errors in section_errors if errors]
     if failures:
-        return out_p, failures, 0, []
+        return out_p, failures, 0, [], reviews
 
     parts = ["# " + doc]
     embed_before = 0
@@ -239,8 +338,7 @@ def assemble_one(pack_dir):
             continue
         embed_before += len(WIKI_EMBED_RE.findall(text))
         body = bare_embeds(compact_headings(text)).rstrip()
-        first_line = body.splitlines()[0] if body.splitlines() else ""
-        if not HEAD_RE.match(first_line):
+        if leading_heading(body) is None:
             body = "## " + heading + "\n\n" + body
         embed_after += len(WIKI_EMBED_RE.findall(body))
         parts.append(body)
@@ -293,7 +391,7 @@ def assemble_one(pack_dir):
         finally:
             if temp_path is not None:
                 os.unlink(temp_path)
-    return out_p, checks, embed_after, missing
+    return out_p, checks, embed_after, missing, reviews
 
 
 def main():
@@ -317,20 +415,26 @@ def main():
 
     all_ok = True
     total_embed = 0
+    total_reviews = 0
     for pd in packs:
         try:
-            out_p, checks, embed, missing = assemble_one(pd)
+            out_p, checks, embed, missing, reviews = assemble_one(pd)
         except (OSError, ValueError, KeyError, TypeError, AttributeError) as e:
             print("[输入错] " + str(e), file=sys.stderr)
             return 2
         ok = all(c for _, c in checks)
         all_ok = all_ok and ok
         total_embed += embed
+        total_reviews += len(reviews)
         fails = [n for n, c in checks if not c]
         print("[" + ("OK" if ok else "FAIL") + "] " + os.path.basename(out_p) + " | 图嵌 " + str(embed) +
               ((" | 缺失单元 " + ",".join(missing)) if missing else "") +
               ((" | " + "; ".join(fails)) if fails else ""))
-    print("机械组装：" + ("ALL_OK" if all_ok else "FAIL") + "｜pack " + str(len(packs)) + "｜图嵌守恒合计 " + str(total_embed))
+        for section_id, review in reviews:
+            print("[IG1] %s | %s | %s" % (os.path.basename(out_p), section_id, review))
+    summary = "FAIL" if not all_ok else ("OK_WITH_IG1_REVIEW" if total_reviews else "ALL_OK")
+    print("机械组装：" + summary + "｜pack " + str(len(packs)) + "｜图嵌守恒合计 " + str(total_embed) +
+          ("｜IG1 新增句复核 %d" % total_reviews if total_reviews else ""))
     return 0 if all_ok else 1
 
 

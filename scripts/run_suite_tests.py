@@ -12,7 +12,7 @@
     （确定性纪律：输出禁含 bnode 随机标签，跨进程零漂移）。
   - T8 需 Java（Pellet ≥25）：--skip-java 强制跳过；引擎 exit 2（环境不可用）自动
     登记 SKIP——两者均不计 FAIL。
-  - exit 0 = 全过（SKIP 已登记）；exit 1 = 存在 FAIL；exit 2 = 用法/fixture 错。
+  - exit 0 = 无 FAIL（另看 SKIP 计数）；exit 1 = 存在 FAIL；exit 2 = 用法/fixture 错。
 
 用法：
   python3 scripts/run_suite_tests.py [--skip-java] [--suite-root DIR] [--keep-temp]
@@ -818,7 +818,7 @@ class SuiteTests:
     def t14_ingest(self):
         probe = self.py("-c", "import pypdf, pypdfium2, docx, openpyxl, pptx, PIL")
         if probe.returncode != 0:
-            self.record("T14", "ingest 2.1 保真进料机械层（10 子例）", "SKIP",
+            self.record("T14", "ingest 2.1 保真进料机械层（11 子例）", "SKIP",
                         "解析渲染库未装（pypdf/pypdfium2/python-docx/openpyxl/python-pptx/Pillow），pip install 后重跑")
             return
         before = {p: sha256(p) for p in (self.ttl, self.cases, self.sig)}
@@ -827,7 +827,7 @@ class SuiteTests:
         os.makedirs(fix, exist_ok=True)
         gen = self.py("-c", T14_FIXTURE_GEN, fix)
         if gen.returncode != 0:
-            self.record("T14", "ingest 2.1 保真进料机械层（10 子例）", "FAIL",
+            self.record("T14", "ingest 2.1 保真进料机械层（11 子例）", "FAIL",
                         "fixture 生成失败：" + (gen.stderr or gen.stdout)[-200:])
             return
         names = ["票据贴现制度.docx", "票据费率表.xlsx", "票据流程.pptx",
@@ -999,8 +999,33 @@ class SuiteTests:
         if not j_ok:
             fails.append("j")
 
+        # k 整批写入前预检：同批净化后重名、后续既有输出冲突均不得留下前序成功包。
+        a17_pdf = os.path.join(fix, "A17.pdf")
+        a17_docx = os.path.join(fix, "A17.docx")
+        list_xlsx = os.path.join(fix, "清单.xlsx")
+        revision_pptx = os.path.join(fix, "A17-修订.pptx")
+        for destination, source in ((a17_pdf, pdf_p), (a17_docx, docx_p),
+                                    (list_xlsx, xlsx_p), (revision_pptx, pptx_p)):
+            shutil.copyfile(source, destination)
+        out_k = os.path.join(self.tmp, "t14_k_collision")
+        pk = parse([a17_pdf, list_xlsx, a17_docx, revision_pptx], out_k)
+        k_ok = (pk.returncode == 2 and "批量 doc_id 碰撞" in pk.stderr
+                and not os.path.exists(out_k))
+        out_k2 = os.path.join(self.tmp, "t14_k_existing")
+        os.makedirs(os.path.join(out_k2, "A17-修订"))
+        with open(os.path.join(out_k2, "A17-修订", "keep.txt"), "w", encoding="utf-8") as fh:
+            fh.write("keep")
+        pk2 = parse([a17_pdf, list_xlsx, revision_pptx], out_k2)
+        k_ok = (k_ok and pk2.returncode == 2 and "包目录已存在且非空" in pk2.stderr
+                and not os.path.exists(os.path.join(out_k2, "A17"))
+                and not os.path.exists(os.path.join(out_k2, "清单"))
+                and open(os.path.join(out_k2, "A17-修订", "keep.txt"), encoding="utf-8").read() == "keep")
+        details.append("k=整批写入前预检" if k_ok else "k FAIL")
+        if not k_ok:
+            fails.append("k")
+
         ok = not fails
-        self.record("T14", "ingest 2.1 保真进料机械层（10 子例）", "PASS" if ok else "FAIL",
+        self.record("T14", "ingest 2.1 保真进料机械层（11 子例）", "PASS" if ok else "FAIL",
                     "｜".join(details))
 
     # ---- T15 D3c SPARQL Read 查询模板派生（7 子例，纯 rdflib 内置 SPARQL 1.1，无 Java 无 SKIP）----
@@ -1642,7 +1667,7 @@ class SuiteTests:
     def t26_review_ingest_regression(self):
         test = os.path.join(self.root, "scripts", "test_review_ingest_regression.py")
         proc = self.py(test, *(["--skip-java"] if self.skip_java else []))
-        detail = "同源隔离 / 快测与补丁回读绑定 / I3 完整性及旧 MD 保留"
+        detail = "同源隔离 / 快测与补丁回读绑定 / I3 首平反例、原生保真、接缝字段及旧 MD 保留"
         if "skipped=" in proc.stderr or self.skip_java:
             detail += "（降级档）"
         self.record("T26", "P1 审阅与进料回归", "PASS" if proc.returncode == 0 else "FAIL",

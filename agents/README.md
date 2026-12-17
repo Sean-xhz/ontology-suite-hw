@@ -7,7 +7,7 @@
 
 | Agent | 消费 skill / 阶段 | 职责 | 工具 | 模型（参考实现） |
 |---|---|---|---|---|
-| ontology-vision-extractor | ontology-ingest I2 | 视觉单元（PDF 页/PPT 幻灯片/图片/内嵌图）整页布局感知 → 清洁保真 markdown（page-transcribe primary，零臆造，模糊处登记候选读法绝不猜测定值；substrate 存在时取精确文本只做结构重建；图样类嵌原图+图内文字照录、拓扑留 S1；回填 unit_type/verification_status/personal_info_regions/md_heading 接缝 affordance；兼容 image-extract 旧模式） | Read, Glob, Grep（只读） | 由编排指定 |
+| ontology-vision-extractor | ontology-ingest I2 | 视觉单元（PDF 页/PPT 幻灯片/图片/内嵌图）整页布局感知 → 清洁保真 markdown（page-transcribe primary，零臆造，模糊处登记候选读法绝不猜测定值；substrate 存在时取精确文本只做结构重建；图样类嵌原图+图内文字照录、拓扑留 S1；回填 unit_type/personal_info_regions/md_heading，verification_status 由主会话设；兼容 image-extract 旧模式） | Read, Glob, Grep（只读） | 由编排指定 |
 | ontology-generator | ontology-model S3 生成 / S4 辩护 | 29 句话描述集 + 术语词典 → W3C Turtle 本体；逐条回应审计缺陷 | Read, Write, Edit, Glob, Grep | opus |
 | ontology-auditor | ontology-model S4 审计 | 黑盒三维度审计（语法规范性 / 逻辑一致性 / 业务贴合度），四元组缺陷报告 | Read, Glob, Grep（只读） | sonnet |
 | ontology-whatif-compiler | ontology-simulate T2 | 客户画像 + 诉求 + signature → 本体合规实例 JSON（零臆造） | Read, Glob, Grep（只读） | 由编排指定 |
@@ -29,7 +29,7 @@
 1. **角色映射**：将六个 agent 定义映射为目标平台的等价机制（system prompt + tool 权限 + 模型配置）。agent 定义中的铁律与输出契约须完整保留。
 2. **工具权限**：generator 须有 run 目录写权限；其余五个严格只读。目标平台若无细粒度工具权限，以 prompt 纪律 + 主会话复核承接。
 3. **异构配置**：生成 / 审计两角色配置不同底层模型（§二）；配置变更后复核异构性。
-4. **编排入口**：agent 由 skill 主会话编排委托（非用户直接触发）；目标平台须支持主会话→子 agent 委托与结果回收机制。
+4. **编排入口**：agent 由 skill 主会话编排委托（非用户直接触发）；目标平台须支持主会话→子 agent 委托与结果回收。I2 必须显式指定 `ontology-vision-extractor` 角色并默认本地执行，禁止以 prompt 角色名替代实际角色或改用 worktree/remote；run-manifest 留角色、位置、call id/错误重试与 model alias，真实业务缺宿主证据不得通过 IG1。
 
 ## English Summary
 
@@ -37,4 +37,4 @@ Six agents ship as a **Claude Code reference implementation**. The script layer 
 
 **Heterogeneity discipline (hard constraint):** the generator and auditor roles MUST run on different underlying models — no self-review. `opus`/`sonnet` are Claude Code reference aliases, not a platform binding. Other platforms: configure two different models with matching capability profiles (generator: business comprehension + expressiveness; auditor: rigorous reasoning + instruction following).
 
-**Adaptation checklist:** (1) map each agent definition to the target platform's equivalent mechanism (system prompt + tool permissions + model config), preserving all iron rules and output contracts; (2) generator gets run-directory write access, the other five are strictly read-only (vision-extractor needs multimodal image-reading capability); (3) configure different models for generator/auditor and re-verify heterogeneity after any config change; (4) agents are invoked by skill orchestration (not user-triggered) — the target platform must support main-session → sub-agent delegation with result collection.
+**Adaptation checklist:** (1) map each agent definition to the target platform's equivalent mechanism (system prompt + tool permissions + model config), preserving all iron rules and output contracts; (2) generator gets run-directory write access, the other five are strictly read-only (vision-extractor needs multimodal image-reading capability); (3) configure different models for generator/auditor and re-verify heterogeneity after any config change; (4) agents are invoked by skill orchestration (not user-triggered) with result collection. I2 must explicitly invoke `ontology-vision-extractor` locally (never merely name the role in a prompt or switch to worktree/remote), retain host receipts for role/location/calls/retries/model, and block real-business IG1 when that evidence is absent.

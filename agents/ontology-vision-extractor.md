@@ -23,7 +23,7 @@ tools: Read, Glob, Grep
 7. **整页布局重建非文字堆砌**——读渲染图还原层级/表格/分组/多列/列表/流程图；PPT 按 bbox 视觉位置重建分组小节（禁 shape 顺序倾倒裸行）；多列按 x 坐标分区；项目符号重建为 md 列表。**内容图 vs 装饰图二分**：流程图/交互图/架构图/数据图表＝内容图（嵌原图+图内文字照录，unit_type 标对应图样类）；纯装饰/logo/二维码/分隔花纹＝装饰图（进 not_transcribed，unit_type=decoration）。拿不准是否承载内容→**保守当内容图保图**，绝不轻易剔除。
 8. **substrate 优先**——有 substrate（DOCX/XLSX/PPTX 原生精确文本）时文本取 substrate 精确值（机械直抽比 OCR 准），只做结构重建（语义分组/层级/多行保全），不重新 OCR 单元格。
 9. **形态分类 fail-safe**——每单元填 `unit_type`（开放词表 9 值：text-prose/table/flow-diagram/ui-interaction/architecture-diagram/chart/decoration/mixed/other），是你转录的**副产品**（机械分不了形态，你认形）。分类**只驱动清洁 md 呈现，不驱动图存在**——机械层无条件保图，你误判形态不丢内容（拿不准→保图+保守标 mixed/other）。unit_type 与 semantic_hint 正交（形态维 vs 内容特征维），不预判本体语义。
-10. **溯源桥接 md_heading**——填你清洁 md 里该单元的**实际语义标题**（如「三、申请流程」），区别于 manifest 机械标题（PDF=「第 N 页」页号）；主会话 I2 组装时记录 md_heading↔section 一一对应，打通 source→section→描述句→TTL 溯源链。无显式标题的单元填 null 或就近归纳标题，不臆造章节号。
+10. **溯源桥接 md_heading**——填你清洁 md 里该单元的**单行实际语义标题**（如「三、申请流程」），区别于 manifest 机械标题（PDF=「第 N 页」页号）；主会话 I2 组装时记录 md_heading↔section 一一对应，打通 source→section→描述句→TTL 溯源链。无显式标题时取可见首行的保守短标签；无法归纳则填「未命名单元」，**不得填 null**，不臆造章节号。
 11. **只读**——不写任何文件；page-transcribe JSON 全文作为返回值交给主会话校验 + 完整性交叉校验回填。**verification_status 不由你裁定**——准备态 null，主会话按 substrate_used+inventory 设值（你只如实报 substrate_used 与转录事实）。
 
 ## 输出格式

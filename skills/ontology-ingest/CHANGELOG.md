@@ -2,6 +2,14 @@
 
 > semver（MAJOR.MINOR.PATCH）：MAJOR=执行契约不兼容变更（I 阶段/闸门/喂入契约）；MINOR=新增能力或条款；PATCH=措辞与修正。当前版本登记于 SKILL.md frontmatter `metadata.version`。子协议版本（pack schema / page-transcribe schema）独立登记，不随 skill 版本联动。
 
+## 2.3.0（2026-12-17）
+
+- I1 新增整批写入前预检：同批净化后 doc_id 重名或任一既有输出冲突时零包落盘；`--force` 不豁免同批碰撞。
+- I3 保留比较符，按出现次数核对 inventory 并检查 DOCX 源序；硬校验 unit_type、verification_status、md_heading 及 substrate 摘要。
+- 原生文本外的新增句连同数值/比较符输出 `[IG1]` 复核事项；`OK_WITH_IG1_REVIEW` 和 exit 0 不代表人工签收。
+- I2 必须显式调用专用 vision Agent 并默认本地执行；真实业务包须留宿主角色/位置回执。
+- pack schema 2.1 / page-transcribe schema 1.1 不变。
+
 ## 2.2.6 (2026-12-02)
 
 - 修正进料 Skill 指向 S1 交接契约的链接。
