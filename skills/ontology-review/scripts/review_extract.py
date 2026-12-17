@@ -77,14 +77,15 @@ def rdf_list_items(g, node):
     return items
 
 
-def parse_oneof_enum(g, range_node):
-    """数据属性 range 指向匿名 onDatatype+oneOf bnode → 枚举值列表。"""
-    if not isinstance(range_node, BNode):
+def enum_members(g, node):
+    """枚举保留 RDF 项，供审阅文本和模拟签名分别投影。"""
+    head = g.value(node, OWL.oneOf) if node is not None else None
+    if head is None:
         return None
-    oneof = g.value(range_node, OWL.oneOf)
-    if oneof is None:
-        return None
-    return [str(v) for v in rdf_list_items(g, oneof)]
+    members = list(g.items(head))
+    if not members or not all(isinstance(v, Literal) for v in members):
+        raise ValueError("数据属性枚举须包含字面量")
+    return members
 
 
 def union_class_members(g, node):
@@ -214,7 +215,7 @@ def extract_process_permissions(graph):
             "policies": [names(node) for node in members(ODRL, ("Policy",))]}
 
 
-def parse_ttl(ttl_path):
+def parse_ttl(ttl_path, *, typed_ranges=False):
     g = rdflib.Graph()
     g.parse(ttl_path, format="turtle")
     base_ns = str(g.base or "")
@@ -275,7 +276,8 @@ def parse_ttl(ttl_path):
         types = {local(t) for t in g.objects(p, RDF.type)}
         rng = g.value(p, RDFS.range)
         dom = g.value(p, RDFS.domain)
-        enum = parse_oneof_enum(g, rng) if rng is not None else None
+        members = enum_members(g, rng)
+        enum = [str(v) for v in members] if members else None
         rng_str = local(rng) if isinstance(rng, URIRef) else ""
         ttl["data_properties"].append({
             "id": local(p),
@@ -286,6 +288,13 @@ def parse_ttl(ttl_path):
             "range": rng_str, "oneOf_enum": enum,
             "functional": "FunctionalProperty" in types,
         })
+
+        if typed_ranges:
+            prop = ttl["data_properties"][-1]
+            if isinstance(rng, URIRef):
+                prop["range_iri"] = str(rng)
+            if members and any(v.datatype or v.language for v in members):
+                prop["oneOf_terms"] = [_literal_meta(v) for v in members]
 
     variables = {str(v): local(v) for v in g.subjects(RDF.type, SWRL.Variable)}
     for imp in sorted(g.subjects(RDF.type, SWRL.Imp), key=str):
@@ -869,18 +878,23 @@ def entity_rows_normalized(header, rows):
     return out
 
 
-def parse_md_tables(lines, section_pattern, max_tables=1):
-    """取匹配节内的前 max_tables 个表 → [{header: [...], rows: [[...]]}]。"""
+def parse_md_tables(lines, section_pattern, max_tables=None):
+    """扫描目标节中的所有表。标题、正文或紧邻的新表头都能结束当前表。"""
     tables, in_section, current = [], False, None
-    for line in lines:
-        m = re.match(r"^#{2,4}\s", line)
-        if m:
-            in_section = bool(re.search(section_pattern, line))
+    for pos, line in enumerate(lines + [""]):
+        heading = re.match(r"^#{1,6}\s", line)
+        is_row = in_section and looks_like_table(line)
+        follows = lines[pos + 1] if pos + 1 < len(lines) else ""
+        starts = is_row and looks_like_table(follows) and is_separator(split_table_row(follows))
+        if not is_row or starts:
+            if current is not None and current["rows"]:
+                tables.append(current)
+                if max_tables is not None and len(tables) >= max_tables:
+                    break
             current = None
-            continue
-        if not in_section:
-            continue
-        if looks_like_table(line):
+        if heading:
+            in_section = bool(re.search(section_pattern, line))
+        elif is_row:
             cells = split_table_row(line)
             if is_separator(cells):
                 continue
@@ -888,15 +902,38 @@ def parse_md_tables(lines, section_pattern, max_tables=1):
                 current = {"header": cells, "rows": []}
             else:
                 current["rows"].append(cells)
-        else:
-            if current is not None and current["rows"]:
-                tables.append(current)
-                if len(tables) >= max_tables:
-                    break
-                current = None
-    if current is not None and current["rows"] and current not in tables:
-        tables.append(current)
     return tables
+
+
+def section_rows(lines, pattern, label, key_col, content_col, errors, required=False, key_fn=None):
+    """按列语义选择候选表，允许分表和换列。相同键的各行都不参与合并。"""
+    tables = parse_md_tables(lines, pattern)
+    rows, conflicts = {}, set()
+    for table in tables:
+        header = table["header"]
+        keys = [h for h in header if re.fullmatch(key_col, h)]
+        fields = [h for h in header if re.fullmatch(content_col, h)]
+        if not keys or not fields:
+            continue
+        if len(keys) != 1 or len(fields) != 1 or len(set(header)) != len(header):
+            errors.append("%s表列名重复或含义不明" % label)
+            continue
+        for row in rows_as_dicts(table):
+            raw = row[keys[0]].strip()
+            key = key_fn(raw) if key_fn else raw
+            if not key:
+                errors.append("%s表行缺少有效标识" % label)
+                continue
+            if key in rows:
+                conflicts.add(key)
+                errors.append("%s表重复标识 %s，未采用冲突行" % (label, key))
+            rows[key] = row
+            if not row[fields[0]].strip():
+                errors.append("%s表 %s 缺少 %s" % (label, key, fields[0]))
+                conflicts.add(key)
+    if not rows and (required or tables):
+        errors.append("%s表未解析，请核查表头与内容" % label)
+    return [row for key, row in rows.items() if key not in conflicts]
 
 
 def rows_as_dicts(table):
@@ -939,84 +976,48 @@ def parse_scheme_md(md_path):
     lines = text.splitlines()
 
     # 实体节：### 2.N 名称（:Class）——表与散文（①定义②子类分叉等）都收集。
-    # 节内可能内联多张表（属性表+关系表片段）：属性表只取首表，后续表入
-    # entity_extra_tables（混入会把关系行伪装成属性行显示）。新表起始判据=
-    # 该行后紧跟分隔行（GFM 表头必跟分隔行，数据行不会）。
+    # 实体节也可能把辅助表放在属性表之前。先收集，再按属性列识别主表。
     md["entity_text"] = {}
     md["entity_extra_tables"] = {}
     cur_entity = None
-    cur_table = None
-    cur_extra = None
-
-    def flush_table():
-        nonlocal cur_table, cur_extra
-        if cur_table is not None and cur_table["rows"]:
-            store_entity_table(md, cur_entity, cur_table)
-        cur_table = None
-        if cur_extra is not None and cur_extra["rows"]:
-            md["entity_extra_tables"].setdefault(cur_entity, []).append(cur_extra)
-        cur_extra = None
-
-    for idx, line in enumerate(lines):
-        m = re.match(r"^###\s+(.*)$", line)
-        if m:
-            if cur_entity is not None:
-                flush_table()
-            cur_entity = entity_name_from_heading(m.group(1))
-            md["entity_text"].setdefault(cur_entity, [])
+    blocks = {}
+    for line in lines:
+        if re.match(r"^#{1,4}\s", line):
+            cur_entity = entity_name_from_heading(line) if re.match(r"^###\s", line) else None
+            if cur_entity:
+                blocks.setdefault(cur_entity, []).append(line)
+                md["entity_text"].setdefault(cur_entity, [])
             continue
-        if cur_entity is None:
-            continue
-        if looks_like_table(line):
-            cells = split_table_row(line)
-            if is_separator(cells):
-                continue
-            nxt = lines[idx + 1] if idx + 1 < len(lines) else ""
-            starts_new = looks_like_table(nxt) and is_separator(split_table_row(nxt))
-            if cur_table is None and cur_extra is None:
-                cur_table = {"header": cells, "rows": []}
-            elif starts_new:
-                # 又一张新表起始（第 2、3…张）：收存当前表，开新 extra 表
-                flush_table()
-                cur_extra = {"header": cells, "rows": []}
-            elif cur_extra is not None:
-                cur_extra["rows"].append(cells)
-            else:
-                cur_table["rows"].append(cells)
-        elif line.strip():
-            md["entity_text"].setdefault(cur_entity, []).append(line)
-    if cur_entity is not None:
-        flush_table()
+        if cur_entity:
+            blocks[cur_entity].append(line)
+            if line.strip() and not looks_like_table(line):
+                md["entity_text"][cur_entity].append(line)
+    for entity, block in blocks.items():
+        tables = parse_md_tables(block, r"^###\s")
+        primary = [table for table in tables
+                   if any(re.match(r"^(属性|标准名|字段)", col) for col in table["header"])]
+        if len(primary) == 1:
+            store_entity_table(md, entity, primary[0])
+        elif tables:
+            md["parse_errors"].append("实体 %s 无法唯一识别属性表" % entity)
+        extra = [table for table in tables if table not in primary]
+        if extra:
+            md["entity_extra_tables"][entity] = extra
 
-    # 关系表（§三）
-    rel_tables = parse_md_tables(lines, r"^##\s*三|关系层", max_tables=1)
-    if rel_tables:
-        md["relations"] = rows_as_dicts(rel_tables[0])
-    else:
-        md["parse_errors"].append("关系层表未解析")
-
-    # 公理族（§4.F/L/C/P/X/S 约束侧六族 + §4.R 推导族=七族；空族（如敏感族设计空置）不报错）
-    for fam, pat in [("F", r"4\.F"), ("L", r"4\.L"), ("C", r"4\.C"),
-                     ("P", r"4\.P"), ("X", r"4\.X"), ("S", r"4\.S")]:
-        t = parse_md_tables(lines, pat, max_tables=1)
-        if t:
-            md["axiom_families"][fam] = rows_as_dicts(t[0])
-        else:
-            in_section = any(re.search(pat, l) for l in lines)
-            md["axiom_families"][fam] = []
-            if not in_section:
-                md["parse_errors"].append("公理族 %s 节缺失" % fam)
-
-    # 规则表（§4.R）
-    rule_tables = parse_md_tables(lines, r"4\.R", max_tables=1)
-    if rule_tables:
-        md["rules"] = rows_as_dicts(rule_tables[0])
-    else:
-        md["parse_errors"].append("规则表未解析")
-
-    # 构件状态登记表（§五.2，IT-05 认知状态视觉编码；例外式待裁量登记，缺表→空不报错）
-    status_tables = parse_md_tables(lines, r"5\.2|构件状态登记", max_tables=1)
-    md["construct_status"] = rows_as_dicts(status_tables[0]) if status_tables else []
+    errors = md["parse_errors"]
+    md["relations"] = section_rows(lines, r"^##\s*三|关系层", "关系层", "关系", "定义",
+                                   errors, required=True, key_fn=relation_key)
+    # 空公理族可以只有标题。规则必须有专家可读的陈述，不能按备注表里的相同编号绑定。
+    for fam in "FLCPXS":
+        pat = r"4\." + fam + r"(?![A-Za-z0-9])"
+        if not any(re.search(pat, line) for line in lines):
+            errors.append("公理族 %s 节缺失" % fam)
+        md["axiom_families"][fam] = section_rows(
+            lines, pat, "公理族 " + fam, "编号", "名称", errors)
+    md["rules"] = section_rows(lines, r"4\.R(?![A-Za-z0-9])", "规则", "编号",
+                               r"自然语言陈述.*", errors, required=True)
+    md["construct_status"] = section_rows(
+        lines, r"5\.2(?!\d)|构件状态登记", "构件状态", r"构件.*", "状态", errors, key_fn=status_construct_key)
 
     return md
 
@@ -1029,18 +1030,15 @@ REL_COLS = ["关系", "定义", "域→值域", "基数", "逆关系", "边属�
             "推理用途", "主链路"]
 
 
-def first_col_key(row, prefix=":"):
-    """取行首单元里的首个 :localname token。"""
-    for v in row.values():
-        m = re.search(prefix + r"([A-Za-z0-9_]+)", str(v))
-        if m:
-            return m.group(1)
-    return None
+def relation_key(value):
+    """只从关系列取标识，避免错用逆关系中的 IRI。"""
+    match = re.search(r":([A-Za-z0-9_]+)", value)
+    return match.group(1) if match else None
 
 
 def status_construct_key(val):
     """构件状态表（§五.2）构件列 → local_name。兼容 :Name / Name / 全 IRI /
-    ruleR7 编号（first_col_key 只认 :localname，状态表编号无冒号故另立）。"""
+    ruleR7 编号。"""
     s = str(val).strip()
     if not s:
         return None
@@ -1379,7 +1377,7 @@ def merge(ttl, md, run_dir, term_defs=None):
     # 关系合并（按行首 :prop 匹配）
     rel_by_id = {}
     for r in md["relations"]:
-        k = first_col_key(r)
+        k = relation_key(r["关系"])
         if k:
             rel_by_id[k] = r
     for p in ttl["object_properties"]:

@@ -80,6 +80,103 @@ class SimulationRegressionTests(unittest.TestCase):
         self.assertEqual(hashlib.sha256(self.ttl.read_bytes()).hexdigest(), before)
         return proc, json.loads(out.read_text(encoding="utf-8")) if out.exists() else None
 
+    def test_literal_range_and_calendar(self):
+        prop = next(p for p in self.sig["data_properties"] if p["id"] == "status")
+        facts = self.inst["individuals"][0]["facts"]
+        for rng, bad in [
+            ("integer", [1.5, True, "4.5", "9\n"]),
+            ("decimal", [float("inf"), "1.2e3", False]),
+            ("double", [float("nan"), "NaN"]),
+            ("date", ["2026-02-29", "2026-02-30", "2026-24-01"]),
+            ("dateTime", ["2024-04-31T00:00:00", "2026-01-01T24:30:00",
+                          "2026-01-01T00:00:00oops", "2026-01-01T00:00:00+14:30"]),
+            ("string", [None, [], {}, True, 9]),
+        ]:
+            prop["range"] = rng
+            for value in bad:
+                with self.subTest(rng=rng, value=value):
+                    facts["status"] = value
+                    self.assertEqual([e["code"] for e in check_instance(self.inst, self.sig)[0]], ["E08"])
+        for rng, value in [("decimal", 2), ("decimal", 1e-8), ("double", 2.5), ("double", 5),
+                           ("integer", 2), ("date", "2024-02-29"),
+                           ("dateTime", "2024-02-29T01:02:03.123+08:00")]:
+            with self.subTest(rng=rng, value=value):
+                prop["range"], facts["status"] = rng, value
+                self.assertEqual(check_instance(self.inst, self.sig), ([], []))
+                header = sr._prefix_header(TTL)
+                code = sr.compile_instance_ttl(self.inst, self.sig, header)
+                graph = Graph().parse(data=header + code, format="turtle")
+                actual = graph.value(URIRef(NS + "sample"), URIRef(NS + "status"))
+                self.assertEqual(actual.datatype, XSD[rng])
+                self.assertIsNotNone(actual.toPython())
+                self.assertEqual(actual, Literal(str(value), datatype=XSD[rng]))
+
+    def test_enum_terms_roundtrip_and_namespace(self):
+        source = TTL + """
+:choice a owl:DatatypeProperty ; rdfs:range [ a rdfs:Datatype ; owl:oneOf (2 "2" false 3.75 "A"@fr) ] .
+:code a owl:DatatypeProperty ; rdfs:range <https://units.example/#integer> .
+:ambiguous a owl:DatatypeProperty ; rdfs:range [ a rdfs:Datatype ; owl:oneOf (1 1.0) ] .
+"""
+        self.ttl.write_text(source, encoding="utf-8")
+        sig = build_signature(self.ttl)
+        facts = self.inst["individuals"][0]["facts"]
+        header = sr._prefix_header(source)
+        for val, expected in [(2, Literal(2)), ("2", Literal("2")), (False, Literal(False)),
+                              (3.75, Literal("3.75", datatype=XSD.decimal)), ("A", Literal("A", lang="fr"))]:
+            with self.subTest(val=val):
+                facts["choice"] = val
+                self.assertEqual(check_instance(self.inst, sig), ([], []))
+                graph = Graph().parse(data=header + sr.compile_instance_ttl(self.inst, sig, header),
+                                      format="turtle")
+                self.assertEqual(graph.value(URIRef(NS+"sample"), URIRef(NS+"choice")), expected)
+        del facts["choice"]
+        for key, val in [("choice", 0), ("choice", "false"), ("choice", True), ("ambiguous", 1)]:
+            facts[key] = val
+            self.assertEqual([e["code"] for e in check_instance(self.inst, sig)[0]], ["E07"])
+            del facts[key]
+        facts["code"] = "X"
+        errors, warnings = check_instance(self.inst, sig)
+        self.assertFalse(errors)
+        self.assertEqual([w["code"] for w in warnings], ["W08"])
+        self.assertIn("https://units.example/#integer", warnings[0]["message"])
+
+    @unittest.skipUnless(HAS_JAVA, "需要 Pellet")
+    def test_numeric_enum_with_legacy_signature(self):
+        self.ttl.write_text(TTL + """
+:level a owl:DatatypeProperty ; rdfs:range [ a rdfs:Datatype ; owl:oneOf (1 2 3) ] .
+""", encoding="utf-8")
+        sig = build_signature(self.ttl)
+        prop = next(p for p in sig["data_properties"] if p["id"] == "level")
+        self.assertEqual(prop["oneOf_enum"], ["1", "2", "3"])
+        del prop["oneOf_terms"]
+        (self.work / "sig.json").write_text(json.dumps(sig), encoding="utf-8")
+        for val, rc in [(2, 0), ("2", 1), (4, 1)]:
+            self.inst["individuals"][0]["facts"]["level"] = val
+            self.write_instance()
+            for action in ("reason", "quick-test"):
+                with self.subTest(action=action, val=val):
+                    proc, result = self.cli(action, "--signature", "sig.json")
+                    self.assertEqual(proc.returncode, rc, proc.stdout + proc.stderr)
+                    if rc:
+                        self.assertIn("E07", proc.stdout)
+                        self.assertIsNone(result)
+                    else:
+                        self.assertEqual(result["consistency"], "consistent")
+
+    def test_bad_shapes_fail_before_reasoning(self):
+        for changes in [dict(query=[]), dict(scenario=" "), dict(individuals="x"), dict(individuals=[None]),
+                        dict(individuals=[dict(name="x", classes=["Input"], facts=[])]),
+                        dict(relations=[{}]), dict(relations={"prop":"test"})]:
+            with self.subTest(changes=changes):
+                self.assertTrue(check_instance(dict(self.inst, **changes), self.sig)[0])
+        self.inst["individuals"][0]["facts"]["status"] = None
+        self.write_instance()
+        for action in ("reason", "quick-test"):
+            proc, result = self.cli(action)
+            self.assertEqual(proc.returncode, 1, proc.stdout + proc.stderr)
+            self.assertIn("E08", proc.stdout)
+            self.assertIsNone(result)
+
     def test_declared_boolean_round_trip(self):
         facts = self.inst["individuals"][0]["facts"]
         for value, expected in ((True, True), ("true", True), (False, False), ("false", False)):

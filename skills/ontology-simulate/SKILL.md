@@ -1,7 +1,7 @@
 ---
 name: ontology-simulate
 metadata:
-  version: 1.4.4
+  version: 1.5.0
 description: 本体 what-if 模拟验证——客户画像+业务诉求（受控范围内接受真实案例，对外产物用虚构案例）→ 合规实例编译 → Pellet 物化推理（双快照 diff+逐规则归因）→ 业务语言解读报告。三闸门防臆造（check_instance 机械拦截/compiler 零臆造纪律/SG1 人核）。触发：「what-if 模拟」「本体推演」「模拟业务验证」「画像模拟」。
 ---
 
@@ -37,7 +37,7 @@ python3 <skill根>/scripts/extract_signature.py <ontology.ttl> [--output signatu
 - **自然语言画像** → 委托 **ontology-whatif-compiler**（只读 agent）：传画像+诉求+signature 路径+`assets/prompt-whatif-compiler.md`，返回实例 JSON 全文
 - **结构化画像**（字段级已对齐 signature）→ 主会话直构实例 JSON（少一层转录失真）
 
-两路皆合规，路径选择登记工作记录；主会话落盘 `<问题名>-instance.json`。
+两路都只使用已确认的枚举映射。画像有歧义时省略该项，在 scenario 记录缺口，影响结论时停在 SG1 澄清。路径选择登记工作记录；主会话落盘 `<问题名>-instance.json`。
 
 画像来源三种：①用户直接给虚构画像；②用户给真实案例 → 按 T0.2 双轨判定（受控前提满足→直接编译；不满足→虚构化后编译）；③主会话按 demo 需求代拟（标注「代拟画像」）。
 
@@ -48,6 +48,8 @@ python3 <skill根>/scripts/check_instance.py <instance.json> <signature.json>
 ```
 
 exit 1（臆造/越权/类型错）→ 缺陷清单回编译侧修订（≤2 轮，超限停等用户裁决）；exit 0 过（warning 如 W08 具名 datatype 登记性提示，如实入报告存疑项）。
+
+**T3 类型核对**。旧版签名执行独立 check 前，先用当前 TTL 重新提取。reason 和 quick-test 核对摘要后直接从 TTL 恢复类型。若有 range_iri 则以完整 IRI 为准。枚举按 oneOf_terms 中的类型和语言匹配，数字、文字和布尔不可互换，歧义或越界报 E07。facts 每项为单个非 null 标量，按签名提交。integer 禁小数，decimal 与 double 要求有限值，string 仅文字。日期检查实际日历，dateTime 接受秒、可选小数秒及 Z 或 ±hh:mm 时区。E01/E08 退回修正，禁止截断、填零或将缺失值转为文本。资格缺证时不把推断角色当作已核验事实。
 
 **T3 组合（数据完整性补闸，编排器职责）**：check_instance 是签名词汇表封闭闸门（防臆造/越权/类型错）；W08 具名 datatype 的 facet 实例校验由 ontology-model **SHACL 层（R4）**承接——编译产 TTL 后可喂 `ontology-model/scripts/validate_shacl.py <data.ttl> <shapes.ttl>`（shapes 经 `derive_shacl.py` 从本体派生）做 facet/基数/唯一性强制，再进 T4。三闸正交：check_instance（JSON 零臆造）→ validate_shacl（TTL 数据完整性）→ simulate_reason（物化推理）。契约见 ontology-model `assets/tpl-shacl-shapes.md`。
 

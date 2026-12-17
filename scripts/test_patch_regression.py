@@ -101,6 +101,58 @@ class PatchRegressionTests(unittest.TestCase):
         self.assertEqual((rc, rep["verdict"], reg["verdict"]), (1, "blocked", "fail"))
 
     @unittest.skipUnless(HAS_JAVA, "需要 Pellet")
+    def test_bad_targets_are_not_comparable_even_when_both_sides_fail(self):
+        bad = case("typo", "Leaf", [["no_prop_value", "ind", "misspelling", "ind"]])
+        rc, report = self.patch(REMOVE_RULE, [bad], full=True)
+        reg = report["regression"]
+        self.assertEqual((rc, report["verdict"], reg["comparable"]), (1, "blocked", 0))
+        self.assertIn("misspelling", reg["per_case"][0]["baseline_error"])
+
+    @unittest.skipUnless(HAS_JAVA, "需要 Pellet")
+    def test_golden_property_targets(self):
+        ttl = ONTOLOGY + """
+:owner a owl:ObjectProperty .
+:text a owl:DatatypeProperty .
+<https://other.example/owner> a owl:ObjectProperty .
+"""
+        (self.work / "ontology.ttl").write_text(ttl, encoding="utf-8")
+        row = case("props", "Leaf", [
+            ["prop_value", "ind", "owner", "a"], ["no_prop_value", "ind", "owner", "b"],
+            ["no_prop_value", "ind", "ownr", "b"], ["no_prop_value", "ind", "owner", "typo"],
+            ["prop_value", "ind", "text", "hello"], ["no_prop_value", "ind", "text", "hello"],
+        ])
+        row["ttl"] += ' :ind :owner :a ; :text "hello" ; <https://other.example/owner> :b . :a a :Top . :b a :Top .'
+        self.write_cases([row])
+        proc = self.cli("golden", "ontology.ttl", "cases.json", "--json-output", "result.json")
+        self.assertEqual(proc.returncode, 1, proc.stdout + proc.stderr)
+        result = json.loads((self.work / "result.json").read_text(encoding="utf-8"))["results"][0]
+        self.assertIsNone(result["error"])
+        self.assertEqual([a["ok"] for a in result["asserts"]], [True, True, False, False, True, False])
+
+    @unittest.skipUnless(HAS_JAVA, "需要 Pellet")
+    def test_golden_values_preserve_scalar_category(self):
+        source = ONTOLOGY + """
+:flag a owl:DatatypeProperty ; rdfs:range <http://www.w3.org/2001/XMLSchema#boolean> .
+:count a owl:DatatypeProperty ; rdfs:range <http://www.w3.org/2001/XMLSchema#integer> .
+:free a owl:DatatypeProperty .
+"""
+        (self.work / "ontology.ttl").write_text(source, encoding="utf-8")
+        row = case("typed", "Leaf", [
+            ["prop_value", "ind", "flag", True], ["prop_value", "ind", "count", 42],
+            ["no_prop_value", "ind", "flag", "true"], ["no_prop_value", "ind", "count", "042"],
+            ["no_prop_value", "ind", "count", True], ["prop_value", "ind", "free", "42"],
+            ["no_prop_value", "ind", "free", 42], ["prop_value", "ind", "free", True],
+        ])
+        row["ttl"] += ' :ind :flag true ; :count 42 ; :free 42 .'
+        self.write_cases([row])
+        proc = self.cli("golden", "ontology.ttl", "cases.json", "--json-output", "result.json")
+        self.assertEqual(proc.returncode, 1, proc.stdout + proc.stderr)
+        data = json.loads((self.work / "result.json").read_text(encoding="utf-8"))["results"][0]
+        self.assertIsNone(data["error"])
+        self.assertEqual([a["ok"] for a in data["asserts"]], [True, True] + [False] * 6)
+        self.assertEqual(len(data["invalid_targets"]), 3)
+
+    @unittest.skipUnless(HAS_JAVA, "需要 Pellet")
     def test_positive_and_negative_class_membership(self):
         checks = [["in_class", "ind", "Leaf"], ["in_class", "ind", "Top"],
                   ["not_in_class", "ind", "Top"], ["not_in_class", "ind", "Other"],

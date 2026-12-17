@@ -103,7 +103,7 @@ python3 scripts/ontology_cli.py <group> <action> [args...]
 | T8 | `simulate_reason.py` materialization (Pellet) | inferred triples + rule attribution + zero-writeback assertion |
 | T9 | `closeout_check.py` | closeout completeness + sensitive scan |
 | T10 | brand-name grep contract | fictional carrier 0 hits |
-| T11 | `incremental_patch.py` (R2) | annotation/structural positives, L2 negative, regression flip, MAJOR-guard policy, sha mismatch, double-run determinism, inherited membership, executable rule guards, subset vs. full regression |
+| T11 | `incremental_patch.py` (R2) | annotation/structural positives, L2 negative, regression flip, MAJOR-guard policy, sha mismatch, double-run determinism, inherited membership, typed data assertions, executable rule guards, subset vs. full regression |
 | T12 | `derive_shacl.py`+`validate_shacl.py` (R4) | derivation determinism + count anchors, conform positives, facet/cardinality/enum/hasKey negatives, check_instance complementarity dual, contract errors |
 | T13 | D2/D4 review-page end-to-end | supply→page tokens, five patch classes→R2 engine, sha12/bare-literal negatives, regression-flip G1, content-hash patch_id double-run, merge+supply isolation |
 | T14 | `parse_documents.py` (ingest I1) | four text formats schema + substrate/rendered, image direct-supply, contract errors, scanned-page whole-page render, double-run byte-equality, zero-writeback, boundary matrix, clean md, inventory ground truth, seam affordance prepared state, whole-batch pre-write preflight (11 subcases) |
@@ -117,9 +117,9 @@ python3 scripts/ontology_cli.py <group> <action> [args...]
 | T22 | coverage-gap smoke | report_topology / ontology_cli / ingest_opinions mechanical-path coverage |
 | T23 | single-rule quick-test (IT-08) | pure-function layer (keep_only/drop_all/head_matcher/limit-14 detector/sufficiency) + Java run ruleR3 fires + double-run consistency + zero-writeback |
 | T24 | process/permission formalization (D3a/b) | pure-rdflib L2-PROCESS/PERMISSION negatives + bill zero-false-positive + SHACL ODRL derivation double-run + missing-field detection + Java prohibition SWRL golden-case run |
-| T25 | simulation and single-rule quick-test regressions | boolean and signature validation, failed comparisons, shared rule heads, UTF-8 round trips under two locales, review-page readback |
-| T26 | review and intake regressions | same-origin isolation for Chinese run names and revisions, quick-test and D4 report binding, I3 transcript/attachment integrity, comparison/duplicate-order/seam-field gates, and added-sentence IG1 routing |
-| T27 | suite regressions | encrypted PDF, numeric SHACL, SWRL arguments, review handoff and process permissions, blind scoring, acceptance accounting, and protected outputs |
+| T25 | simulation and single-rule quick-test regressions | boolean and signature validation, mixed enumerations, legacy signatures, datatype name collisions, failed comparisons, shared rule heads, UTF-8 round trips under two locales, review-page readback |
+| T26 | review and intake regressions | table selection and duplicate IDs, same-origin isolation for Chinese run names and revisions, quick-test and D4 report binding, I3 transcript/attachment integrity, comparison/duplicate-order/seam-field gates, and added-sentence IG1 routing |
+| T27 | suite regressions | encrypted PDF, numeric SHACL, SWRL arguments and sources of role membership, review handoff and process permissions, blind scoring, acceptance accounting, and protected outputs |
 | T28 | entry contracts | relative S1 link, compiler signature policy, and Chinese and English README parity with CLI routes |
 | T29 | distribution examples and site | Rebuild the bill review data and page with the CLI, compare both JSON files and all three HTML files byte for byte, and check the skills, commands and test range on the site. |
 

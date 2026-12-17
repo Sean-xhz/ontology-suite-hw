@@ -103,7 +103,7 @@ python3 scripts/ontology_cli.py <group> <action> [args...]
 | T8 | `simulate_reason.py` 物化实跑（Pellet） | 推断三元组 + 规则归因 + 零回写断言 |
 | T9 | `closeout_check.py` | 收卷齐套 + 敏感扫描 |
 | T10 | 品牌名 grep 契约 | 虚构载体 0 命中 |
-| T11 | `incremental_patch.py`（R2） | 注解/结构正例、L2 反例、回归翻转、MAJOR 守护政策、sha 错配、双跑确定性、间接类成员、规则守护与默认/全集对照 |
+| T11 | `incremental_patch.py`（R2） | 注解/结构正例、L2 反例、回归翻转、MAJOR 守护政策、sha 错配、双跑确定性、间接类成员、数据断言类型、规则守护与默认/全集对照 |
 | T12 | `derive_shacl.py`+`validate_shacl.py`（R4） | 派生确定性 + 计数锚、conform 正例、facet/基数/枚举/hasKey 反例、check_instance 互补对偶、契约错 |
 | T13 | D2/D4 审阅页端到端 | supply→产页 token、五类 patch→R2 引擎、sha12/裸文本反例、回归翻转 G1、内容哈希 patch_id 双跑、merge+supply 隔离 |
 | T14 | `parse_documents.py`（ingest I1） | 四文本格式 schema + substrate/rendered、图片直供、契约错、扫描页整页渲染、双跑字节等、零回写、边界矩阵、清洁 md、inventory ground truth、接缝 affordance 准备态、整批写入前预检（11 子例） |
@@ -117,9 +117,9 @@ python3 scripts/ontology_cli.py <group> <action> [args...]
 | T22 | 覆盖缺口 smoke | report_topology / ontology_cli / ingest_opinions 机械路径覆盖 |
 | T23 | 单规则快测（IT-08） | 纯函数层（keep_only/drop_all/head_matcher/⑭检测器/充分性）+ Java 实跑 ruleR3 fires + 双跑一致 + 零回写 |
 | T24 | 流程/权限形式化（D3a/b） | 纯 rdflib L2-PROCESS/PERMISSION 反例 + 票据零误杀 + SHACL ODRL 派生双跑 + 缺项检出 + Java 禁止档 SWRL 黄金用例实跑 |
-| T25 | 模拟与单规则快测回归 | 布尔与签名校验、比较失败、规则同结论、双 locale 中文往返、审阅页回读 |
-| T26 | 审阅与进料回归 | 同源中文 run 与版本隔离、快测和 D4 报告绑定、I3 转录/附件完整性、比较符/重复顺序/接缝字段与新增句 IG1 分流 |
-| T27 | 套件回归 | 加密 PDF、数值 SHACL、SWRL 参数、审阅交接与流程权限、盲评、验收结算、输出保护 |
+| T25 | 模拟与单规则快测回归 | 布尔与签名校验、混合枚举读回、旧签名与类型重名、比较失败、规则同结论、双 locale 中文往返、审阅页回读 |
+| T26 | 审阅与进料回归 | 多表识别与重复编号隔离、同源中文 run 与版本隔离、快测和 D4 报告绑定、I3 转录/附件完整性、比较符/重复顺序/接缝字段与新增句 IG1 分流 |
+| T27 | 套件回归 | 加密 PDF、数值 SHACL、SWRL 参数与资格来源、审阅交接与流程权限、盲评、验收结算、输出保护 |
 | T28 | 入口契约 | S1 相对链接、编译签名画像政策、中英文 README 与实际 CLI 路由对齐 |
 | T29 | 分发示例与站点 | 用 CLI 重建票据审阅数据及页面，逐字节核对两份 JSON、三份 HTML，并核对站点首页的 Skill、命令和验收范围 |
 

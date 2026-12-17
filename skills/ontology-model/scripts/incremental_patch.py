@@ -747,6 +747,10 @@ def run_regression(selected, cases, base_text, draft_text, java, cache_dir):
         c = by_id[sel["id"]]
         rb = run_one(c, base_nt, java, base_prefixes=base_header)
         rd = run_one(c, draft_nt, java, base_prefixes=draft_header)
+        # 两侧都引用错误词项时，不能把同错计入可比较的存量失败。
+        for row in (rb, rd):
+            if row.get("invalid_targets") and not row.get("error"):
+                row["error"] = "断言目标错误：" + " / ".join(row["invalid_targets"])
         results.append({"id": c["id"], "baseline": rb, "draft": rd})
     total = len(results)
     b_pass = sum(1 for r in results if r["baseline"].get("pass"))

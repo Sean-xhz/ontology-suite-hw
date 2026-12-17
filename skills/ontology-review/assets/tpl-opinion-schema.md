@@ -31,6 +31,8 @@
 
 **子协议版本登记（独立不联动 skill 版本）**：`schema_version` 1.0→**1.1**（1.3.0 批次）——新增可选 `anchor`（图锚点，⑦d）+ `ts_local`（双时间戳，⑦c 早已在页面实现，本批补契约登记）。**兼容**：legacy 意见 JSON 无 `schema_version`→按 1.0 消费；无 `anchor`→jumpTo 回退 DOM `cls-`/`rule-`（renderOpinions 保留）；无 `ts_local`→前端 `fmtBJ(ts)` 现算。ingest_opinions 对新字段**自动随附录透传**（零改动，无接收位需求）。`anchor.element` 取图内命名空间 id（类节点 `c:<id>`/prop 边 `e-op-<id>`/atom `a:<atom_id>`/约束 `ax:…`/skos `s:<id>`/变量 `v:<name>`），与 D2 GRAPHS 注册表对齐（presentation-discipline ⑦d）。**IT-08 增补（1.1 内可选字段，不 bump）**：新增可选 `evidence`（规则快测证据，⑤区联动，见 §六）——仿 anchor 先例，ingest_opinions 自动随附录透传零改动；无 evidence→renderOpinions 不显证据块（legacy 兼容）。导出 `schema_version` 字段本批补发（页面 export 原缺，契约早已登记 1.1）。
 
+导入接受无版本、1.0、1.1。每条须有合法 kind、severity、非空 id 和意见正文。整批预检失败时保留旧单并退出 1，位置以 opinions[0] 起算。成功才替换输出，重复条目及附录扩展字段保留。导入不认证证据或来源。
+
 ## 二、severity 语义与回流通道
 
 | 级别 | 语义 | 默认回流通道 |

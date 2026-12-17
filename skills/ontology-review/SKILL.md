@@ -1,7 +1,7 @@
 ---
 name: ontology-review
 metadata:
-  version: 1.6.3
+  version: 1.7.0
 description: 本体审阅页生成与专家意见回流——把 ontology-model 产出的 8 件套转成业务专家（零工程背景）可直接浏览器打开的单文件审阅页（六板块图示+规则双通道+批注+L1-L2 拖拽编辑），意见导出后机械回流入口 (c) 或下轮 G1/S2；D4 编辑产 patch 交 ontology-model R2 机械执行。触发：「专家审阅本体」「审阅页」「批注回流」「本体可视化审阅」「本体拖拽编辑」。
 ---
 
@@ -45,6 +45,8 @@ python3 <skill根>/scripts/review_extract.py <run目录> [--output review.json] 
 - **D4-乙 校验适配器（C 方案，传输无关）**：独立态默认 **FileCli**（路径甲原样，单文件零依赖离线铁律不动，零网络）；集成态 opt-in **RemoteHttp**（`D4_TRANSPORT.mode=http` + 显式 endpoint，页面 fetch 后端 R2 API，后端跑完整 R2 含 Java 回归→专家不离页全校验）。`renderPatchReport` 各传输共享 + `d4BuildRequest` 请求契约（run_id + baseline_sha256 + patch）；三档传输 + 后端 API 规格见 `assets/tpl-validation-transport.md`；呈现纪律 ⑦f。浏览器仍不跑 CLI / 禁 pyodide/WASM/CDN 不变 / R2 引擎零改动。集成态端到端待融合后端（Phase 1）（self_test E17）
 - exit 1 = TTL 解析失败（致命，停）；md 告警 = 降级继续（页面会显示 ⚠）
 
+同节多表按列名与内容识别。规则表应有编号和自然语言陈述，关系表应有关系和定义。允许调换列次和按不同编号拆表。重复标识的所有冲突行均排除，实体节多张候选属性表须消歧。检查 review.json 的 md_parse_ok、md_parse_errors 及关键规则的 md 行。缺失时向专家标明未覆盖内容，修正源表并重新提取后再确认该项。
+
 ## R2 页面生成
 
 ```bash
@@ -63,13 +65,15 @@ python3 <skill根>/scripts/build_review_page.py <review.json> [--run-name 场景
 1. 页面交付：单文件本地打开为默认；分发方式由调用环境自定——虚构载体可经任意内部通道分发；**真实业务载体仅本地**（用户自开浏览器，文件不出机器）
 2. 专家浏览审阅页并导出意见。有 BPMN 或 ODRL 构件时，在 AG1 核对流程节点、时序、前提与效果，以及策略、角色、动作、权限和已登记条件。流程与权限区提供只读表，相关意见可在场景说明或现有构件批注中注明表内标识。AG1 记录覆盖范围及未决差异。
 3. **停等**：等意见 JSON 回收（或专家明确「无意见」）——闸门不代签；首轮审阅同时收集可用性反馈（能否看懂/批注是否顺畅/缺什么）
-4. 意见为空也是有效结论（审阅通过）——登记后走 R5 收尾
+4. 仅专家明确确认无意见时登记并走 R5。空数组、格式错误或导入失败均不代表审阅通过。
 
 ## R4 意见回流（双通道分流）
 
 ```bash
 python3 <skill根>/scripts/ingest_opinions.py <审阅意见.json> [--output 审阅意见单.md]
 ```
+
+核对来源 run 和 TTL 摘要，旧件缺标识时人工确认归属。涉及权限时，AG1 要核对独立资格来源和错角色、缺证结果。导入成功后核对正文分组总数与原件数，失败时按报错位置核对原件，禁止沿用旧意见单或跳过条目。
 
 severity 分流（契约见 `assets/tpl-opinion-schema.md` §二）：
 - **严重（业务错误）→ 入口 (c)**：本轮重编译——把意见单+建议修改连同 29 句集/建模方案交 ontology-generator 修订 → L1-L3 校验 → 审计。**修订后必须重跑 R1-R2 出新审阅页复核**（round-trip 闭环）

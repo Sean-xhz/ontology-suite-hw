@@ -37,6 +37,10 @@ import os
 import re
 import sys
 import tempfile
+from functools import lru_cache
+from datetime import date, datetime
+from decimal import Decimal
+import math
 
 SCHEMA_VERSION = "1.0"
 ASSERT_ARITY = {
@@ -117,11 +121,15 @@ def validate_schema(data):
                 errs.append("%s.expect[%d] 须为非空列表" % (cid, j))
                 continue
             kind = e[0]
-            if kind not in ASSERT_ARITY:
+            if not isinstance(kind, str) or kind not in ASSERT_ARITY:
                 errs.append("%s.expect[%d] 未知断言类型 %r" % (cid, j, kind))
             elif len(e) != ASSERT_ARITY[kind]:
                 errs.append("%s.expect[%d] %s 须 %d 元（实际 %d）"
                             % (cid, j, kind, ASSERT_ARITY[kind], len(e)))
+            elif len(e) == 4 and (not isinstance(e[3], (str, int, float, bool))):
+                errs.append("%s.expect[%d] 属性值须为标量" % (cid, j))
+            elif any(not isinstance(arg, str) or not arg.strip() for arg in e[1:3]):
+                errs.append("%s.expect[%d] 个体与类或属性须为非空名称" % (cid, j))
     return errs
 
 # ---------------------------------------------------------------- 执行引擎
@@ -178,6 +186,77 @@ def canonicalize_base(base_text, do_strip=True):
     return nt, n_stripped
 
 
+@lru_cache(maxsize=2)
+def _base_graph(base_nt):
+    # S6 及 R2 共用只读基底，两条缓存分别覆盖基线和草案。
+    import rdflib
+    return rdflib.Graph().parse(data=base_nt, format="nt")
+
+
+def literal_matches(actual, expected):
+    """按标量类别比较。Python 的 bool 是 int 子类，必须先区分。"""
+    if isinstance(actual, bool) or isinstance(expected, bool):
+        return actual is expected
+    if isinstance(actual, (int, float, Decimal)):
+        return type(expected) in (int, float) and Decimal(str(actual)) == Decimal(str(expected))
+    if isinstance(actual, date) and isinstance(expected, str):
+        try:
+            if isinstance(actual, datetime):
+                return actual == datetime.fromisoformat(expected.replace("Z", "+00:00"))
+            return actual == date.fromisoformat(expected)
+        except ValueError:
+            return False
+    return isinstance(actual, str) and isinstance(expected, str) and actual == expected
+
+
+def assertion_errors(base, facts, expectations):
+    """否定断言也要求基底声明目标，个体可出自基底或实例。"""
+    from rdflib import RDF, RDFS, OWL, URIRef, XSD
+    ns = dict(facts.namespaces()).get("")
+    errors = []
+
+    def individual(term):
+        for graph in (facts, base):
+            if any(typ == OWL.NamedIndividual or (typ, RDF.type, OWL.Class) in base
+                   or (typ, RDF.type, RDFS.Class) in base for typ in graph.objects(term, RDF.type)):
+                return True
+            for prop in graph.predicates(term):
+                if any((prop, RDF.type, t) in base for t in (OWL.ObjectProperty, OWL.DatatypeProperty)):
+                    return True
+            if any((p, RDF.type, OWL.ObjectProperty) in base for p in graph.predicates(object=term)):
+                return True
+        return False
+
+    for exp in expectations:
+        if len(exp) == 1:
+            continue
+        if not ns:
+            return ["断言缺少默认命名空间 :"]
+        subject, target = (URIRef(str(ns) + name) for name in exp[1:3])
+        if not individual(subject):
+            errors.append("未找到个体 %s" % subject)
+        if exp[0] in ("in_class", "not_in_class"):
+            if not any((target, RDF.type, typ) in base for typ in (OWL.Class, RDFS.Class)):
+                errors.append("未声明类 %s" % target)
+        elif (target, RDF.type, OWL.ObjectProperty) in base:
+            if not isinstance(exp[3], str) or not individual(URIRef(str(ns) + exp[3])):
+                errors.append("未找到对象个体 %s" % exp[3])
+        elif (target, RDF.type, OWL.DatatypeProperty) not in base:
+            errors.append("未声明对象或数据属性 %s" % target)
+        else:
+            # 类型错误的否定题不能因查无此值而通过。无声明或复合值域保留逐值比较。
+            value = exp[3]
+            if isinstance(value, float) and not math.isfinite(value):
+                errors.append("断言数值须有限")
+            for rng in base.objects(target, RDFS.range):
+                if ((rng == XSD.boolean and not isinstance(value, bool))
+                        or (rng in (XSD.string, XSD.date, XSD.dateTime) and not isinstance(value, str))
+                        or (rng == XSD.integer and type(value) is not int)
+                        or (rng in (XSD.decimal, XSD.double, XSD.float) and type(value) not in (int, float))):
+                    errors.append("属性 %s 的断言值 %r 不符合 %s" % (target, value, rng))
+    return errors
+
+
 def run_one(case, base_nt, java, base_prefixes="", do_strip=True, engine="pellet"):
     import rdflib
     import owlready2
@@ -198,6 +277,10 @@ def run_one(case, base_nt, java, base_prefixes="", do_strip=True, engine="pellet
     try:
         cg.parse(data=base_prefixes + "\n" + case["ttl"], format="turtle")
         default_ns = dict(cg.namespaces()).get("")
+        problems = [assertion_errors(_base_graph(base_nt), cg, [exp]) if len(exp) > 1 else []
+                    for exp in case["expect"]]
+        if any(problems):
+            result["invalid_targets"] = [message for row in problems for message in row]
         if do_strip:
             strip_named_datatypes(cg)
         with open(tmp, "w", encoding="utf-8") as fh:
@@ -233,7 +316,11 @@ def run_one(case, base_nt, java, base_prefixes="", do_strip=True, engine="pellet
             else:
                 result["error"] = "%s 运行失败: %s" % (engine.capitalize(), msg[:300])
                 return result
-        for exp in case["expect"]:
+        for exp, invalid in zip(case["expect"], problems):
+            if invalid:
+                result["asserts"].append({"expect": list(exp), "ok": False,
+                                          "detail": "断言目标错误：" + " / ".join(invalid)})
+                continue
             kind = exp[0]
             if kind == "consistent":
                 ok = not inconsistent
@@ -261,14 +348,19 @@ def run_one(case, base_nt, java, base_prefixes="", do_strip=True, engine="pellet
                             ok, detail = False, "目标类 %s 未找到" % rest[0]
                     elif kind in ("prop_value", "no_prop_value"):
                         prop, obj_name = rest
-                        vals = getattr(ind, prop, [])
-                        if not isinstance(vals, list):
-                            vals = [vals]
-                        has = any(getattr(v, "name", None) == obj_name or str(v) == obj_name for v in vals)
+                        predicate = namespace[prop]
+                        if not isinstance(predicate, (owlready2.ObjectPropertyClass,
+                                                      owlready2.DataPropertyClass)):
+                            raise ValueError("属性未加载：" + prop)
+                        vals = predicate[ind]
+                        if isinstance(predicate, owlready2.ObjectPropertyClass):
+                            has = any(v.iri == str(default_ns) + obj_name for v in vals)
+                        else:
+                            has = any(literal_matches(v, obj_name) for v in vals)
                         ok = has if kind == "prop_value" else not has
                         detail = "%s.%s 含 %s = %s（值=%s）" % (
-                            ind_name, prop, obj_name, has,
-                            [getattr(v, "name", str(v)) for v in vals])
+                            ind_name, prop, repr(obj_name), has,
+                            [getattr(v, "name", repr(v)) for v in vals])
                     else:
                         ok, detail = False, "未知断言类型 %s" % kind
             result["asserts"].append(
@@ -377,7 +469,9 @@ def precheck_cases(ontology_path, data):
             for j in range(i + 1, len(cls_list)):
                 if not reachable(cls_list[i], cls_list[j]):
                     unreachable.append([ln(cls_list[i]), ln(cls_list[j])])
-        out.append({"id": cid, "ok": not missing,
+        problems = assertion_errors(g, cg, c.get("expect", []))
+        out.append({"id": cid, "ok": not missing and not problems,
+                    "error": " / ".join(problems) or None,
                     "missing_vocab": [ln(m) for m in missing],
                     "unreachable_pairs": unreachable})
     return out
@@ -435,7 +529,7 @@ def main():
             print("  %s %s missing=%s unreachable=%s%s"
                   % (status, r["id"], r["missing_vocab"], r.get("unreachable_pairs", []),
                      (" error=" + r["error"]) if r.get("error") else ""))
-        print("CQ 预检：%d 用例，%d 词汇缺失/解析失败，%d 可达性告警"
+        print("CQ 预检：%d 用例，%d 词汇、断言或解析错误，%d 可达性告警"
               % (len(pc), len(bad), len(warn)))
         if args.json_output:
             with open(args.json_output, "w", encoding="utf-8") as fh:

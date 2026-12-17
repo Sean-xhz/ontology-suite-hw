@@ -1,7 +1,7 @@
 ---
 name: ontology-model
 metadata:
-  version: 1.16.2
+  version: 1.18.0
 description: 业务场景自动化本体建模管线——把业务资料/访谈/术语集编译为符合 W3C 规范的结构化本体（RDF/OWL/SKOS/SWRL，Turtle 输出），含双模型生成-审计-仲裁质检与黄金用例验收。当用户要求为业务场景（金融、保险、供应链、制造等行业域）构建领域本体/知识图谱 schema、把自然语言业务资料转成 RDF/OWL/SWRL 结构化模型、审计或质检既有本体 TTL 文件、做本体黄金用例验收、或提到「本体建模」「ontology」「TTL 生成」「本体审计」「29句话」「7+1 语义」时使用本 skill。即使用户只说「帮我把这份业务资料建模」而未点名本体，只要产物指向结构化语义模型，也应触发。
 ---
 
@@ -86,6 +86,8 @@ description: 业务场景自动化本体建模管线——把业务资料/访谈
 
 ## G1 准入评审（人工闸门·停等）
 
+涉及审批、复核、操作授权时，确认资格证据来源和缺证处置。
+
 1. 模型初审：按 `references/methodology-core.md` §3.1 四标准判定问句（描述清晰/逻辑正确/内容完备/极简表达）出 Checklist 初审报告，逐句标注通过/存疑。
 2. **停等人工复核**：把描述集+初审报告呈给用户（或用户指定的业务专家）；工程师判不了业务对错——业务语义必须由人确认。结论（通过/修改后通过/驳回）记入 manifest。驳回→回 S2 修订。
 
@@ -106,6 +108,8 @@ python3 <skill根>/scripts/check_consistency.py <run>/ontology.ttl --json-output
 
 exit≠0 的 error 级发现直接回 generator 修订（不占审计轮次）；L3 exit 2（环境不可用）→登记 manifest 降级 L2，不阻塞。warning 全部登记 manifest。
 
+**身份与资格**。涉及审批、复核、操作授权时，S4 对照 `L2-SWRL-TYPE-SOURCE` 及规则正文，检查动作能否反推出资格。沿类继承、等价类和交集，结合上位属性、等价属性和逆关系，检查 domain、range、全称限制以及功能属性叠加存在限制。只有规则结论中唯一变量的类型重述降为 info，明确关联 ODRL 受让方的仍为 warning。未提示时也须做缺证推理对照，尤其注意跨规则、属性链和外部资格。授权规则两级均须核对。逐轮记录生成和独立审计的实际模型、调用回执及对应 TTL 摘要。缺证、同模型或模型未知时标为未完成独立审计，修订后需对新稿重审。
+
 **增量修改通道（R2，入口 (c) 简单修改适用）**：`python3 <skill根>/scripts/incremental_patch.py <baseline.ttl> <patch.json> [--golden cases.json] [--with-l3]`——消费编辑操作 JSON 产 draft TTL+patch-report（L1/L2 零新增 error 闸门 + 受影响子集回归守护 + 版本 diff，**不覆盖权威**），draft 再以入口 (c) 起审计。exit 2=输入错不产 draft / 0=released / 1=blocked。契约与操作目录=`assets/tpl-patch-schema.md`。
 
 **SHACL 约束校验通道（R4，实例级数据完整性）**：`python3 <skill根>/scripts/derive_shacl.py <ontology.ttl>` 从 TBox 机械派生 shapes.ttl+derivation-report（纯 rdflib）；`python3 <skill根>/scripts/validate_shacl.py <data.ttl> <shapes.ttl>` 用 pyshacl 校验实例数据 facet/基数/唯一性（补限制⑩剥离后推理器侧空白，纯 Python 无 Java）。与 S6 推理验收正交（SHACL=输入完整性闸门，不接入 golden 集）；与 check_instance 正交互补（零臆造 vs 数据完整性）。契约=`assets/tpl-shacl-shapes.md`。
@@ -120,7 +124,7 @@ exit≠0 的 error 级发现直接回 generator 修订（不占审计轮次）�
 
 ## G2 争议仲裁（人工闸门·停等）
 
-A/B 结论一致（审计通过或辩护全部成立）→自动通过，manifest 登记「未触发」。**存在争议→停等**：呈双方立场+证据给用户人工裁定——核心规则争议不可由第三个模型裁决（内核 §5.2 硬禁令）。裁定结论与理由记入 manifest 与缺陷报告仲裁节。
+仅在最终稿独立审计有可核实回执时，A/B 结论一致（审计通过或辩护全部成立）→自动通过，manifest 登记「未触发」。**存在争议→停等**：呈双方立场+证据给用户人工裁定——核心规则争议不可由第三个模型裁决（内核 §5.2 硬禁令）。裁定结论与理由记入 manifest 与缺陷报告仲裁节。
 
 ## S5 结构把关（可降级）
 
@@ -133,6 +137,8 @@ A/B 结论一致（审计通过或辩护全部成立）→自动通过，manifes
 **执行器**：`scripts/run_golden_cases.py ONTOLOGY.ttl CASES.json [--only ID ...] [--json-output FILE] [--engine pellet|hermit]`（--engine hermit=DL 对照档：HermiT 拒跑 SWRL builtin 且 datatype 需 ignore 参数，仅 DL 层对照可用，见 `references/reasoner-limits.md` 限制⑬）。用例外置 JSON（schema 1.0）=专家黄金集输入接口的形式化：`meta`（schema_version/scenario/source）+ `cases[]`（id/kind/seed/gen/desc/ttl/expect；kind∈expert_seed/ai_edge/ai_negative/ai_stress；exempt 条目登记不执行）；断言枚举与 arity 见脚本 `ASSERT_ARITY`。`--check` 仅做 schema 校验（exit 0/1，可入单测）。字段接口详见 `assets/tpl-golden-cases.md` §5。
 
 **实例级推理执行纪律（限制⑩⑭；机制、证据与削减实验方法详见 `references/reasoner-limits.md`）**：两项引擎处置均已内置执行器默认档——具名 datatype 剥离（`strip_named_datatypes()`，默认开启，`--no-strip` 仅调试档；内联匿名 oneOf 保留，实例层有真强制力）与 canonical 确定性档（`canonicalize_base()`，一次性 ~60s；S6 结果跨进程可复现，「≥2 轮零 FAIL」具备确定性含义）。操作纪律：①**首跑失败禁止盲改本体/用例**——先跑 canonical 档两次确认确定性，再做削减实验定根因（方法=reasoner-limits §六）；漂移期的单次 PASS/FAIL 均不构成证据。②黄金集须含**多规则并发压力用例**作为 builtin 数值规则的语义验收主载体（孤立单规则场景存在引擎级确定性失灵，FAIL 时转 exempt 第四类）。③本体文件不因引擎限制改动；facet 实例校验由 SHACL 层（R4，`scripts/derive_shacl.py`+`validate_shacl.py`）+数据管线承接。
+
+**授权回归**。涉及身份时按 `assets/tpl-golden-cases.md` 做角色对照，分列资格事实、推断类型和实际授权。错角色或缺证误放行、独立审计缺证须在 G3 单列阻断，不能靠总通过率抵消。
 
 **执行预算**：黄金集 >60 条时改用 `--only` 分片分组执行，每组时长登记 manifest——canonical 档每进程含一次性 canonicalization 开销（约 60s），大集一次全量执行进度不可观察、失败即全量重跑；分片兼具失败隔离与预算可见。
 

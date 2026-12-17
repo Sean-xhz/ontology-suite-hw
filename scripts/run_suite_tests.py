@@ -1658,7 +1658,7 @@ class SuiteTests:
     def t25_simulation_regression(self):
         test = os.path.join(self.root, "scripts", "test_simulation_regression.py")
         proc = self.py(test, *(["--skip-java"] if self.skip_java else []))
-        detail = "布尔 / 签名 / 执行状态 / 归因 / 双 locale / 快测回读"
+        detail = "混合枚举 / 同名类型 / 布尔 / 签名 / 执行状态 / 归因 / 双 locale / 快测回读"
         if "skipped=" in proc.stderr:
             detail += "（含跳过项，见独立测试入口）"
         self.record("T25", "P1 模拟与快测回归", "PASS" if proc.returncode == 0 else "FAIL",
@@ -1667,7 +1667,7 @@ class SuiteTests:
     def t26_review_ingest_regression(self):
         test = os.path.join(self.root, "scripts", "test_review_ingest_regression.py")
         proc = self.py(test, *(["--skip-java"] if self.skip_java else []))
-        detail = "同源隔离 / 快测与补丁回读绑定 / I3 首平反例、原生保真、接缝字段及旧 MD 保留"
+        detail = "多表消歧 / 同源隔离 / 快测与补丁回读绑定 / I3 首平反例、原生保真、接缝字段及旧 MD 保留"
         if "skipped=" in proc.stderr or self.skip_java:
             detail += "（降级档）"
         self.record("T26", "P1 审阅与进料回归", "PASS" if proc.returncode == 0 else "FAIL",
@@ -1675,7 +1675,7 @@ class SuiteTests:
 
     def t27_p2_regression(self):
         proc = self.py(os.path.join(self.root, "scripts", "test_p2_regression.py"))
-        detail = "加密 PDF / SHACL / SWRL / 审阅目录与流程权限 / 评分 / 验收守护 / 输出保护"
+        detail = "加密 PDF / SHACL / SWRL 资格来源 / 审阅目录与流程权限 / 评分 / 验收守护 / 输出保护"
         if "skipped=" in proc.stderr:
             detail += "（含依赖缺失的跳过项）"
         self.record("T27", "P2 套件回归", "PASS" if proc.returncode == 0 else "FAIL",

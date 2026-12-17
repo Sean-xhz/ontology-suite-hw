@@ -58,8 +58,21 @@ INSTANCE_SCHEMA = {
 }
 
 
+def data_signature(prop, base):
+    # 保留可无损简写的旧签名。七种基本类型默认展开到 XSD，其余默认展开到本体命名空间。
+    from check_instance import compact_range_iri
+    entry = {k: prop[k] for k in ("id", "label", "comment", "domain", "domain_union",
+                                   "range", "oneOf_enum", "functional")}
+    iri = prop.get("range_iri")
+    if iri and iri != compact_range_iri(prop["range"], base):
+        entry["range_iri"] = iri
+    if "oneOf_terms" in prop:
+        entry["oneOf_terms"] = prop["oneOf_terms"]
+    return entry
+
+
 def build_signature(ttl_path):
-    ttl = parse_ttl(ttl_path)
+    ttl = parse_ttl(ttl_path, typed_ranges=True)
     if not ttl.get("classes"):
         return None
 
@@ -81,6 +94,8 @@ def build_signature(ttl_path):
         entry["derived"] = c["id"] in head_classes
         classes.append(entry)
 
+    first = ttl["classes"][0]
+    base = first["iri"][:-len(first["id"])]
     return {
         "source_ttl": os.path.basename(ttl_path),
         "ttl_sha": file_sha(ttl_path),
@@ -92,11 +107,7 @@ def build_signature(ttl_path):
               "domain_union", "range_union",
               "functional", "transitive", "inverseOf")}
             for p in ttl["object_properties"]],
-        "data_properties": [
-            {k: p.get(k, "") for k in
-             ("id", "label", "comment", "domain", "domain_union", "range",
-              "oneOf_enum", "functional")}
-            for p in ttl["data_properties"]],
+        "data_properties": [data_signature(p, base) for p in ttl["data_properties"]],
         "rules": [
             {k: r.get(k) for k in ("id", "label", "body_atoms", "head_atoms")}
             for r in ttl.get("rules", [])],

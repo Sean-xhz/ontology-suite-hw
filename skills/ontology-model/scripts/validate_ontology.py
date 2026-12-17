@@ -604,6 +604,99 @@ class Validator(object):
                 pass
         return args
 
+    def implied_classes(self, start):
+        """只沿必然蕴含方向走。交集可拆，不能把并集的任意一支当作已知类型。"""
+        g = self.graph
+        seen, todo = set(), [start]
+        while todo:
+            cls = todo.pop()
+            if cls in seen:
+                continue
+            seen.add(cls)
+            todo.extend(g.objects(cls, RDFS.subClassOf))
+            todo.extend(g.objects(cls, OWL.equivalentClass))
+            todo.extend(g.subjects(OWL.equivalentClass, cls))
+            for head in g.objects(cls, OWL.intersectionOf):
+                try:
+                    todo.extend(list(g.items(head)))
+                except ValueError:
+                    # 非法 RDF 列表不能作为蕴含证据。
+                    continue
+        return seen
+
+    def implied_edges(self, prop, src, dst):
+        """同一关系事实可蕴含的正反向属性，保留端点绑定。"""
+        g = self.graph
+        seen, todo = set(), [(prop, src, dst)]
+        while todo:
+            edge = todo.pop()
+            if edge in seen:
+                continue
+            seen.add(edge)
+            yield edge
+            p, x, y = edge
+            for q in g.objects(p, RDFS.subPropertyOf):
+                todo.append((q, x, y))
+            for axis, a, b in ((OWL.equivalentProperty, x, y), (OWL.inverseOf, y, x)):
+                for q in set(g.objects(p, axis)) | set(g.subjects(axis, p)):
+                    todo.append((q, a, b))
+
+    def check_type_source(self, items, heads, location):
+        """暂去掉被检查的类型前提，检查剩余关系和公理能否重新推出它。"""
+        g = self.graph
+        types = defaultdict(set)
+        for atom in items:
+            var = g.value(atom, SWRL.argument1)
+            cls = g.value(atom, SWRL.classPredicate)
+            if self._is_var(var) and isinstance(cls, URIRef):
+                types[var].add(cls)
+        head_vars = {v for atom in heads for v in self._atom_args(atom) if self._is_var(v)}
+        parties = set(g.objects(None, ODRL.assignee))
+        party_types = set(parties)
+        for party in parties:
+            for typ in g.objects(party, RDF.type):
+                party_types.update(self.implied_classes(typ))
+        findings = set()
+
+        def trace(var, source, reason):
+            for cls in types[var] & self.implied_classes(source):
+                # 结论主体的类型重述通常只是冗余。仅作前提的参与者应优先核查，与方向无关。
+                level = "info" if head_vars == {var} and cls not in party_types else "warning"
+                findings.add((level, local_name(var), local_name(cls), reason))
+
+        for atom in items:
+            prop = g.value(atom, SWRL.propertyPredicate)
+            if prop is None or (prop, RDF.type, OWL.ObjectProperty) not in g:
+                continue
+            left = g.value(atom, SWRL.argument1)
+            right = g.value(atom, SWRL.argument2)
+            for p, src, dst in self.implied_edges(prop, left, right):
+                prop_path = local_name(prop)
+                if p != prop:
+                    prop_path += " → " + local_name(p)
+                for var, axis in ((src, RDFS.domain), (dst, RDFS.range)):
+                    for source in g.objects(p, axis):
+                        trace(var, source, "%s.%s" % (prop_path, local_name(axis)))
+                if src == dst or not types[dst]:
+                    continue
+                functional = (p, RDF.type, OWL.FunctionalProperty) in g
+                for owner in types[src]:
+                    for restriction in self.implied_classes(owner):
+                        if (restriction, OWL.onProperty, p) not in g:
+                            continue
+                        for axis in (OWL.allValuesFrom, OWL.someValuesFrom):
+                            if axis == OWL.someValuesFrom and not functional:
+                                continue
+                            for source in g.objects(restriction, axis):
+                                reason = "%s + %s.%s" % (prop_path, local_name(owner), local_name(axis))
+                                if axis == OWL.someValuesFrom:
+                                    reason += " + FunctionalProperty"
+                                trace(dst, source, reason)
+        for level, var, cls, reason in sorted(findings):
+            self.add("L2-SWRL-TYPE-SOURCE", level,
+                     "规则 %s 的 ?%s 可由 %s 推出 %s。若该类型用于授权，须另查独立资格证据。"
+                     % (local_name(location), var, reason, cls), location)
+
     def check_l2_swrl_lint(self):
         """IT-02 SWRL 静态反模式三检查（LLM 编译高发反模式机械前置拦截，省 auditor 博弈轮次）：
         ① 恒假自比较（同变量 notEqual/lessThan/greaterThan）→ body 永假死规则，error；
@@ -628,6 +721,7 @@ class Validator(object):
                 head_items = list(Collection(g, head_node)) if head_node and head_node != RDF.nil else []
             except Exception:
                 head_items = []
+            self.check_type_source(body_items, head_items, rule_loc)
             # ①② 自比较（builtin 原子前两参同变量）
             for atom in body_items:
                 builtin = g.value(atom, SWRL.builtin)

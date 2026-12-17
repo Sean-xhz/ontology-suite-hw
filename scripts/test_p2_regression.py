@@ -36,6 +36,91 @@ class P2RegressionTests(unittest.TestCase):
         self.assertEqual(proc.returncode, status, proc.stdout + proc.stderr)
         return proc
 
+    def test_golden_checks_expected_terms_by_kind_and_namespace(self):
+        ttl = self.put("base.ttl", TTL + """
+:reviewer a owl:ObjectProperty .
+<https://other.example/reviewer2> a owl:ObjectProperty .
+""")
+        cases = []
+        for name, exp in [
+            ("valid", ["no_prop_value", "a", "reviewer", "b"]),
+            ("spelling", ["no_prop_value", "a", "reviewr", "b"]),
+            ("foreign", ["no_prop_value", "a", "reviewer2", "b"]),
+            ("classAsProp", ["prop_value", "a", "Input", "b"]),
+            ("propAsClass", ["not_in_class", "a", "reviewer"]),
+            ("badObject", ["no_prop_value", "a", "reviewer", "typo"]),
+            ("badSubject", ["not_in_class", "typo", "Input"]),
+            ("literal", ["no_prop_value", "a", "status", "free text"]),
+        ]:
+            cases.append(dict(id=name, desc=name, kind="ai_negative",
+                              ttl=":a a :Input . :b a :Input .", expect=[exp]))
+        data = dict(meta=dict(schema_version="1.0", scenario="test", source="test"), cases=cases)
+        path = self.put("cases.json", data)
+        self.cli("model", "golden", ttl, path, "--precheck", "--json-output", "out.json", status=1)
+        rows = json.loads((self.work / "out.json").read_text(encoding="utf-8"))["precheck"]
+        self.assertEqual([r["id"] for r in rows if r["ok"]], ["valid", "literal"])
+
+    def test_role_warning_tracks_the_same_variable_and_functional_restriction(self):
+        fixture = TTL + """
+:Signer a owl:Class .
+:Event a owl:Class ; rdfs:subClassOf [ a owl:Restriction ;
+    owl:onProperty :signedBy ; owl:someValuesFrom :Signer ] .
+:signedBy a owl:ObjectProperty, owl:FunctionalProperty ; rdfs:range :Signer .
+:w a swrl:Variable .
+:check a swrl:Imp ; swrl:body (
+    [ a swrl:ClassAtom ; swrl:classPredicate :Event ; swrl:argument1 :v ]
+    [ a swrl:IndividualPropertyAtom ; swrl:propertyPredicate :signedBy ;
+      swrl:argument1 :v ; swrl:argument2 :w ]
+    [ a swrl:ClassAtom ; swrl:classPredicate :Signer ; swrl:argument1 :w ]
+) ; swrl:head ( [ a swrl:ClassAtom ; swrl:classPredicate :Outcome ; swrl:argument1 :v ] ) .
+"""
+        neutral = fixture.replace("rdfs:range :Signer", "rdfs:range owl:Thing")
+        for label, source, expected in [
+            ("both", fixture, 2), ("restriction", neutral, 1),
+            ("nonfunctional", neutral.replace(", owl:FunctionalProperty", ""), 0),
+            ("different", fixture.replace("classPredicate :Signer ; swrl:argument1 :w",
+                                          "classPredicate :Signer ; swrl:argument1 :v"), 0)
+        ]:
+            with self.subTest(label=label):
+                path = self.put("check.ttl", source)
+                self.cli("model", "validate", path, "--json-output", "check.json")
+                rows = json.loads((self.work / "check.json").read_text(encoding="utf-8"))["findings"]
+                hits = [f for f in rows if f["check_id"] == "L2-SWRL-TYPE-SOURCE"]
+                self.assertEqual(len(hits), expected)
+                self.assertTrue(all(f["severity"] == "warning" and "signedBy" in f["message"]
+                                    and "Signer" in f["message"] for f in hits))
+
+        ordinary = neutral.replace(", owl:FunctionalProperty ; rdfs:range owl:Thing", "")
+        reversed_edge = ordinary.replace("swrl:argument1 :v ; swrl:argument2 :w",
+                                         "swrl:argument1 :w ; swrl:argument2 :v")
+        for label, graph, count in [
+            ("reversed", reversed_edge + ":signedBy rdfs:domain :Signer .", 1),
+            ("inherited", ordinary + ":signedBy rdfs:range :Junior . :Junior a owl:Class ; rdfs:subClassOf :Signer .", 1),
+            ("opposite", ordinary + ":signedBy rdfs:range :Staff . :Staff a owl:Class . :Signer rdfs:subClassOf :Staff .", 0),
+            ("universal", ordinary.replace("owl:someValuesFrom", "owl:allValuesFrom"), 1),
+            ("equivalent", ordinary + ":signedBy rdfs:range :Officer . :Officer a owl:Class . :Signer owl:equivalentClass :Officer .", 1),
+            ("inverse", ordinary + ":signs owl:inverseOf :signedBy ; rdfs:domain :Signer ; a owl:ObjectProperty .", 1),
+            ("super", ordinary + ":signedBy rdfs:subPropertyOf :acts . :acts a owl:ObjectProperty ; rdfs:range :Signer .", 1),
+            ("union", ordinary + ":signedBy rdfs:range [ owl:unionOf (:Signer :Event) ] .", 0),
+        ]:
+            with self.subTest(label=label):
+                path = self.put("check.ttl", graph)
+                self.cli("model", "validate", path, "--json-output", "check.json")
+                rows = json.loads((self.work / "check.json").read_text(encoding="utf-8"))["findings"]
+                self.assertEqual([f["severity"] for f in rows if f["check_id"] == "L2-SWRL-TYPE-SOURCE"],
+                                 ["warning"] * count)
+
+        for assignee, severity in [(False, "info"), (True, "warning")]:
+            source = neutral.replace(", owl:FunctionalProperty", "").replace(
+                "rdfs:range owl:Thing", "rdfs:domain :Event")
+            if assignee:
+                source += "\n:grant <http://www.w3.org/ns/odrl/2/assignee> :party . :party a :Event ."
+            path = self.put("check.ttl", source)
+            self.cli("model", "validate", path, "--json-output", "check.json")
+            rows = json.loads((self.work / "check.json").read_text(encoding="utf-8"))["findings"]
+            self.assertEqual([f["severity"] for f in rows if f["check_id"] == "L2-SWRL-TYPE-SOURCE"],
+                             [severity])
+
     def test_pdf_password_and_repeatable_attachments(self):
         try:
             from pypdf import PdfWriter

@@ -25,6 +25,9 @@ exit 0 = 无 error（warning 允许）；exit 1 = 存在 error；exit 2 = 参数
   python3 check_instance.py <instance.json> <signature.json> [--json-output FILE]
 """
 import argparse
+import math
+from datetime import date, datetime
+from decimal import Decimal
 import json
 import os
 import re
@@ -32,13 +35,34 @@ import sys
 
 NAME_RE = re.compile(r"^[a-z][A-Za-z0-9_]*$")
 XSD_PATTERNS = {
-    "integer": re.compile(r"^-?\d+$"),
-    "decimal": re.compile(r"^-?\d+(\.\d+)?$"),
-    "double": re.compile(r"^-?\d+(\.\d+)?([eE][-+]?\d+)?$"),
-    "date": re.compile(r"^\d{4}-\d{2}-\d{2}$"),
-    "dateTime": re.compile(r"^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}"),
-    "string": None,  # 任意
+    "integer": r"[+-]?[0-9]+",
+    "decimal": r"[+-]?(?:[0-9]+(?:\.[0-9]*)?|\.[0-9]+)",
+    "double": r"[+-]?(?:[0-9]+(?:\.[0-9]*)?|\.[0-9]+)(?:[eE][+-]?[0-9]+)?",
+    "date": r"[0-9]{4}-[0-9]{2}-[0-9]{2}",
+    "dateTime": (r"[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}"
+                 r"(?:\.[0-9]+)?(?:Z|[+-](?:(?:0[0-9]|1[0-3]):[0-5][0-9]|14:00))?"),
+    "string": None,
 }
+
+
+def valid_literal(rng, value):
+    if rng == "string":
+        return isinstance(value, str)
+    if rng == "decimal" and isinstance(value, float):
+        return math.isfinite(value)
+    if not re.fullmatch(XSD_PATTERNS[rng], str(value)):
+        return False
+    try:
+        if rng == "date":
+            date.fromisoformat(value)
+        elif rng == "dateTime":
+            # Python 3.9 对小数秒长度有限制。这里只校验日期和时间，保留原词法编译。
+            datetime.fromisoformat(value[:19])
+        elif rng == "double":
+            return math.isfinite(float(value))
+    except (ValueError, OverflowError):
+        return False
+    return True
 
 
 def boolean_lexical(value):
@@ -48,6 +72,73 @@ def boolean_lexical(value):
     if value in ("true", "false"):
         return value
     raise ValueError("布尔值须为 true/false 或对应字符串")
+
+
+XSD_NS = "http://www.w3.org/2001/XMLSchema#"
+BASIC_TYPES = set(XSD_PATTERNS) | {"boolean"}
+
+
+def compact_range_iri(name, base):
+    return (XSD_NS if name in BASIC_TYPES else base) + name
+
+
+class EnumError(ValueError):
+    pass
+
+
+def enum_literal(prop, value):
+    """按 JSON 标量的类别匹配枚举。只允许唯一的 RDF 项，禁止按顺序猜测。"""
+    from rdflib import Literal, URIRef
+    matches = set()
+    for term in prop["oneOf_terms"]:
+        iri, text = term.get("datatype"), term["value"]
+        literal = Literal(text, datatype=URIRef(iri) if iri else None,
+                          lang=term.get("lang"), normalize=False)
+        parsed = literal.toPython()
+        if isinstance(parsed, bool):
+            same = isinstance(value, bool) and parsed == value
+        elif isinstance(parsed, (int, float, Decimal)):
+            same = type(value) in (int, float) and Decimal(str(value)) == Decimal(str(parsed))
+        else:
+            same = isinstance(value, str) and text == value
+        if same:
+            matches.add(literal)
+    if len(matches) != 1:
+        raise EnumError("枚举中没有唯一匹配的值和类型")
+    return matches.pop().n3()
+
+
+def resolve_literal(prop, value):
+    """校验和编译共用，返回 Turtle 字面量和可选的未验证类型。"""
+    if value is None or isinstance(value, (list, dict)) or (
+            isinstance(value, float) and not math.isfinite(value)):
+        raise ValueError("须为非空标量，数值须有限")
+    if "oneOf_terms" in prop:
+        return enum_literal(prop, value), None
+    enum = prop.get("oneOf_enum")
+    if enum is not None:
+        if not isinstance(value, str) or value not in enum:
+            raise EnumError("不在文本枚举内")
+        return json.dumps(value, ensure_ascii=False), None
+
+    name = prop.get("range") or "string"
+    iri = prop.get("range_iri") or compact_range_iri(name, "")
+    unverified = None
+    if name not in BASIC_TYPES or iri != XSD_NS + name:
+        # 具名约束仍交给 SHACL。按实际 JSON 标量编译，不套用碰巧同名的 XSD 类型。
+        unverified = prop.get("range_iri") or name
+        name = {int: "integer", float: "decimal", bool: "boolean"}.get(type(value), "string")
+    if name == "boolean":
+        return boolean_lexical(value), unverified
+    if not valid_literal(name, value):
+        raise ValueError("类型 %s 不符" % name)
+    if name == "string":
+        return json.dumps(value, ensure_ascii=False), unverified
+    if name == "integer":
+        return str(value), unverified
+    if name == "decimal" and isinstance(value, float):
+        value = format(Decimal(str(value)), "f")
+    return '"%s"^^<%s%s>' % (value, XSD_NS, name), unverified
 
 
 def load_json(path, code="E00"):
@@ -105,8 +196,24 @@ def check_instance(inst, sig):
     for field in ("scenario", "individuals", "query"):
         if field not in inst:
             err("E01", "缺顶层字段 %s" % field)
-    individuals = inst.get("individuals") or []
-    relations = inst.get("relations") or []
+        elif field in ("scenario", "query") and (not isinstance(inst[field], str) or not inst[field].strip()):
+            err("E01", "%s 须为非空文字" % field)
+    individuals = inst.get("individuals", [])
+    relations = inst.get("relations", [])
+    if not isinstance(individuals, list) or not isinstance(relations, list):
+        err("E01", "individuals 与 relations 须为数组")
+        return errors, warnings
+    for i, ind in enumerate(individuals):
+        if (not isinstance(ind, dict) or not isinstance(ind.get("name", ""), str)
+                or not isinstance(ind.get("classes", []), list)
+                or not all(isinstance(c, str) for c in ind.get("classes", []))
+                or not isinstance(ind.get("facts", {}), dict)):
+            err("E01", "individuals[%d] 的对象、name、classes 或 facts 格式错误" % i)
+    for i, rel in enumerate(relations):
+        if not isinstance(rel, dict) or not all(isinstance(rel.get(k), str) for k in ("prop", "from", "to")):
+            err("E01", "relations[%d] 须含 prop、from、to 字符串" % i)
+    if errors:
+        return errors, warnings
     if not individuals:
         err("E01", "individuals 为空——what-if 至少需要一个个体")
         return errors, warnings
@@ -120,7 +227,7 @@ def check_instance(inst, sig):
     seen_names = {}
     for ind in individuals:
         name = ind.get("name", "")
-        if not NAME_RE.match(name or ""):
+        if not NAME_RE.fullmatch(name or ""):
             err("E02", "个体名非法（须 camelCase 英文）：%r" % name)
             continue
         if name in seen_names:
@@ -152,33 +259,15 @@ def check_instance(inst, sig):
                              prop.get("domain_union")):
                 err("E06", "属性 %s 的 domain=%s，个体 %s 的类 %s 不兼容"
                            % (key, prop.get("domain"), name, class_ids))
-            rng = prop.get("range") or "string"
-            if rng == "boolean":
-                try:
-                    val = boolean_lexical(val)
-                except ValueError:
-                    err("E08", "属性 %s 类型 %s 不符：%r" % (key, rng, val))
-                    continue
-            enum = prop.get("oneOf_enum")
-            if enum:
-                if str(val) not in enum:
-                    err("E07", "属性 %s 是受控值属性，%r 不在枚举 %s 内"
-                               % (key, val, enum))
-                continue
-            if rng == "boolean":
-                continue
-            pat = XSD_PATTERNS.get(rng)
-            if rng in XSD_PATTERNS:
-                if pat is not None:
-                    # F09：按 range 精确类型分派（原 bool/int/float 一律跳过致旁路）
-                    numeric_rng = rng in ("integer", "decimal", "double")
-                    if numeric_rng and isinstance(val, (int, float)) and not isinstance(val, bool):
-                        pass  # 数值 range + 数值类型（非 bool）匹配，免词法
-                    elif not pat.match(str(val)):
-                        err("E08", "属性 %s 类型 %s 不符：%r" % (key, rng, val))
+            try:
+                _, unverified = resolve_literal(prop, val)
+            except EnumError as exc:
+                err("E07", "属性 %s 的值 %r %s" % (key, val, exc))
+            except ValueError as exc:
+                err("E08", "属性 %s %s：%r" % (key, exc, val))
             else:
-                warn("W08", "属性 %s 为具名 datatype %s（pattern 类）——模拟侧不做 "
-                            "facet 校验（SHACL 层 R4 承接），值 %r 未验证" % (key, rng, val))
+                if unverified:
+                    warn("W08", "属性 %s 的类型 %s 未验证，约束需另行核查" % (key, unverified))
 
     # ---- 关系
     derived_props = set(sig.get("derived_properties") or [])
@@ -224,14 +313,18 @@ def main():
     sig = load_json(args.signature_json)
 
     errors, warnings = check_instance(inst, sig)
+    def count(key):
+        rows = inst.get(key) if isinstance(inst, dict) else None
+        return len(rows) if isinstance(rows, list) else 0
+
     report = {
         "instance": os.path.basename(args.instance_json),
         "signature_sha": sig.get("ttl_sha"),
         "pass": not errors,
         "errors": errors,
         "warnings": warnings,
-        "counts": {"individuals": len(inst.get("individuals") or []),
-                   "relations": len(inst.get("relations") or []),
+        "counts": {"individuals": count("individuals"),
+                   "relations": count("relations"),
                    "error": len(errors), "warning": len(warnings)},
     }
 

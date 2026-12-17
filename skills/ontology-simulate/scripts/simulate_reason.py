@@ -48,38 +48,28 @@ import owlready2  # noqa: E402
 from run_golden_cases import (  # noqa: E402
     canonicalize_base, _prefix_header, find_java)
 from review_extract import file_sha  # noqa: E402
-from check_instance import boolean_lexical, check_instance  # noqa: E402
+from check_instance import resolve_literal, check_instance  # noqa: E402
 
 SWRL = Namespace("http://www.w3.org/2003/11/swrl#")
 
 # 归因自动降级阈值：规则数超过即默认关逐规则归因（N+1 次 Pellet 成本）
 ATTRIBUTION_RULE_LIMIT = 12
 
-# 字面量类型 → turtle 语法（具名 datatype 一律 plain string：facet 由 SHACL 层〔R4〕承接，限制⑩对偶）
-LITERAL_FORMS = {
-    "integer": lambda v: str(int(v)),
-    "decimal": lambda v: '"%s"^^<http://www.w3.org/2001/XMLSchema#decimal>' % v,
-    "double": lambda v: '"%s"^^<http://www.w3.org/2001/XMLSchema#double>' % v,
-    "date": lambda v: '"%s"^^<http://www.w3.org/2001/XMLSchema#date>' % v,
-    "dateTime": lambda v: '"%s"^^<http://www.w3.org/2001/XMLSchema#dateTime>' % v,
-    "string": lambda v: json.dumps(str(v), ensure_ascii=False),
-}
-
 
 def load_validated_signature(ttl_path, path):
     """两种模拟入口共用签名来源校验。省略路径时现场派生。"""
-    if path is None:
-        from extract_signature import build_signature
-        sig = build_signature(ttl_path)
-        if sig is None:
-            raise ValueError("TTL 无法提取签名")
-    else:
+    from extract_signature import build_signature
+    if path is not None:
         with open(path, encoding="utf-8") as fh:
-            sig = json.load(fh)
-    current = file_sha(ttl_path)
-    if not isinstance(sig, dict) or sig.get("ttl_sha") != current:
-        raise ValueError("签名 ttl_sha 与当前本体 %s 不符，请重新提取签名：%s"
-                         % (current, path or ttl_path))
+            supplied = json.load(fh)
+        current = file_sha(ttl_path)
+        if not isinstance(supplied, dict) or supplied.get("ttl_sha") != current:
+            raise ValueError("签名 ttl_sha 与当前本体 %s 不符，请重新提取签名：%s"
+                             % (current, path))
+    # 旧签名只有文本枚举和局部名。从同一 TTL 恢复类型，不让旧缓存改变语义。
+    sig = build_signature(ttl_path)
+    if sig is None:
+        raise ValueError("TTL 无法提取签名")
     return sig
 
 
@@ -111,20 +101,7 @@ def compile_instance_ttl(inst, sig, prefix_header_text):
         for cid in ind.get("classes", []):
             parts.append("a <%s%s>" % (base_iri, cid))
         for key, val in (ind.get("facts") or {}).items():
-            rng = (dp_by_id.get(key) or {}).get("range") or "string"
-            if rng == "boolean":
-                lit = boolean_lexical(val)
-            elif isinstance(val, bool):
-                lit = "true" if val else "false"
-            elif isinstance(val, (int, float)):
-                # 数值编码为数值字面量（swrlb 数值比较可用；具名 datatype
-                # 的 facet 约束本就由 SHACL 层〔R4〕承接——限制⑩对偶，模拟侧不做）。
-                # float 必须用引号词法形态 "0.7"^^xsd:decimal——数值短记法
-                # 带 ^^ 非法 Turtle（引号形态与短记法 RDF term 等价）
-                lit = str(val) if isinstance(val, int) else (
-                    '"%s"^^<http://www.w3.org/2001/XMLSchema#decimal>' % val)
-            else:
-                lit = LITERAL_FORMS.get(rng, LITERAL_FORMS["string"])(val)
+            lit, _ = resolve_literal(dp_by_id[key], val)
             parts.append("<%s%s> %s" % (base_iri, key, lit))
         lines.append(":%s %s ." % (name, " ;\n    ".join(parts)) if parts
                      else ":%s a <%sThing> ." % (name, base_iri))

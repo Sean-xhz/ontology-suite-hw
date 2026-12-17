@@ -12,6 +12,7 @@ import argparse
 import json
 import os
 import sys
+import tempfile
 
 SEV_ORDER = ["严重", "重要", "建议"]
 CHANNEL = {
@@ -25,19 +26,45 @@ KIND_CN = {
 }
 
 
+def validate_batch(data):
+    if not isinstance(data, dict) or data.get("schema_version", "1.0") not in ("1.0", "1.1"):
+        raise ValueError("意见须为 JSON 对象，支持无版本或 schema_version 1.0、1.1")
+    baseline = data.get("baseline", {})
+    if (not isinstance(baseline, dict) or not isinstance(baseline.get("ttl", {}), dict)
+            or not isinstance(baseline.get("ttl", {}).get("sha", ""), str)
+            or not isinstance(data.get("export_date", ""), str)):
+        raise ValueError("baseline.ttl 或 export_date 格式错误")
+    opinions = data.get("opinions")
+    if not isinstance(opinions, list) or not opinions:
+        raise ValueError("无意见条目，请单独确认专家结论")
+    for i, item in enumerate(opinions):
+        loc = "opinions[%d]" % i
+        if not isinstance(item, dict):
+            raise ValueError(loc + " 须为对象")
+        for key in ("kind", "id", "severity", "opinion"):
+            if not isinstance(item.get(key), str) or not item[key].strip():
+                raise ValueError(loc + "." + key + " 须为非空文字")
+        if item["severity"] not in CHANNEL or item["kind"] not in KIND_CN:
+            raise ValueError(loc + " 的 severity 或 kind 不在契约范围内")
+        for key in ("label", "locate", "ts", "suggest"):
+            if key in item and not isinstance(item[key], str):
+                raise ValueError(loc + "." + key + " 须为文字")
+    return opinions
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("opinions_json")
     ap.add_argument("--output", default=None)
     args = ap.parse_args()
-    if not os.path.exists(args.opinions_json):
-        sys.stderr.write("exit 2: 意见 JSON 不存在" + "\n"); sys.exit(2)
-
-    with open(args.opinions_json, encoding="utf-8") as fh:
-        data = json.load(fh)
-    opinions = data.get("opinions", [])
-    if not isinstance(opinions, list) or not opinions:
-        sys.stderr.write("exit 1: 无意见条目（opinions 为空）" + "\n"); sys.exit(1)
+    try:
+        with open(args.opinions_json, encoding="utf-8") as fh:
+            data = json.load(fh)
+        opinions = validate_batch(data)
+    except ValueError as exc:
+        ap.exit(1, "exit 1: %s\n" % exc)
+    except OSError as exc:
+        ap.exit(2, "exit 2: %s\n" % exc)
 
     baseline = data.get("baseline", {})
     ttl_sha = (baseline.get("ttl") or {}).get("sha", "未知")
@@ -87,8 +114,19 @@ def main():
 
     out = args.output or os.path.join(
         os.path.dirname(os.path.abspath(args.opinions_json)), "审阅意见单.md")
-    with open(out, "w", encoding="utf-8") as fh:
-        fh.write("\n".join(lines) + "\n")
+    tmp = None
+    try:
+        if os.path.exists(out) and os.path.samefile(out, args.opinions_json):
+            ap.exit(2, "exit 2: 输出不得覆盖意见原件\n")
+        with tempfile.NamedTemporaryFile(mode="w", encoding="utf-8", delete=False,
+                                         dir=os.path.dirname(os.path.abspath(out))) as fh:
+            tmp = fh.name
+            fh.write("\n".join(lines) + "\n")
+        os.replace(tmp, out)
+    except OSError as exc:
+        if tmp and os.path.exists(tmp):
+            os.unlink(tmp)
+        ap.exit(2, "exit 2: %s\n" % exc)
     print("审阅意见单 →", out)
     print("条数：", len(opinions))
 

@@ -210,6 +210,69 @@ class ReviewIngestRegressionTests(unittest.TestCase):
         path.write_text(json.dumps(payload, ensure_ascii=False), encoding="utf-8")
         return path
 
+    def test_tables_end_at_heading_even_without_blank_line(self):
+        source = "## 三、关系层\n|关系|定义|\n|---|---|\n|:signedBy|签字人|\n"
+        (self.work / "ontology.ttl").write_text(
+            TTL + "\n:signedBy a owl:ObjectProperty .\n", encoding="utf-8")
+        for separator in ("", "\n"):
+            (self.work / "建模方案.md").write_text(
+                source + separator + "## 4.F\n|编号|名称|\n|---|---|\n|F1|唯一|\n",
+                encoding="utf-8")
+            proc = self.run_cli("review", "extract", ".")
+            self.assertEqual(proc.returncode, 0, proc.stderr)
+            data = json.loads((self.work / "review.json").read_text(encoding="utf-8"))
+            self.assertEqual(data["object_properties"][0]["md"]["定义"], "签字人")
+
+    def test_table_identity_survives_reordering_and_conflicts(self):
+        (self.work / "ontology.ttl").write_text(TTL + "\n:link a owl:ObjectProperty .", encoding="utf-8")
+        note = "|编号|备注|\n|---|---|\n|R1|待讨论|\n"
+        main = "|自然语言陈述|编号|名称|\n|---|---|---|\n|符合条件|R1|资格|\n|其他|R99|另一类|\n"
+        prefix = ("### 2.1 输入（:Input）\n" + note + "|属性|类型|\n|---|---|\n|status|文字|\n"
+                  "## 三、关系层\n|逆关系|关系|定义|\n|---|---|---|\n|:foreign|:link|链接|\n"
+                  "## 4.R 规则\n")
+        for tables, conflict in [(note+main, False), (main+"\n"+note, False),
+                                 (main+main, True), (main+"|冲突|R1|另一个|\n", True)]:
+            with self.subTest(tables=tables):
+                (self.work / "建模方案.md").write_text(prefix+tables, encoding="utf-8")
+                proc = self.run_cli("review", "extract", ".")
+                self.assertEqual(proc.returncode, 0, proc.stderr)
+                data = json.loads((self.work / "review.json").read_text(encoding="utf-8"))
+                rules = {r["md_key"]: r["md"] for r in data["rules"]}
+                self.assertEqual(data["object_properties"][0]["md"]["定义"], "链接")
+                entry = next(c for c in data["classes"] if c["ttl"]["id"] == "Input")
+                self.assertEqual(entry["md_props"][0]["prop"], "status")
+                if conflict:
+                    self.assertIsNone(rules["R1"])
+                    self.assertTrue(any("重复标识 R1" in e for e in data["meta"]["md_parse_errors"]))
+                    self.assertFalse(data["meta"]["md_parse_ok"])
+                else:
+                    self.assertEqual(rules["R1"]["自然语言陈述"], "符合条件")
+
+    def test_opinion_batch_keeps_duplicates_and_rejects_partial_transcripts(self):
+        item = dict(kind="rule", id="R7", severity="严重", opinion="  逐条保留  ",
+                    anchor={"graph":"rules", "element":"R7"}, suggest="第一行\n第二行")
+        out = self.work / "op.md"
+        for version in ({}, {"schema_version":"1.0"}, {"schema_version":"1.1"}):
+            src = self.write_json("op.json", dict(version, opinions=[item, item]))
+            proc = self.run_cli("review", "ingest", src, "--output", out)
+            self.assertEqual(proc.returncode, 0, proc.stderr)
+            body, appendix = out.read_text(encoding="utf-8").split("```json\n")
+            self.assertEqual(body.count("**意见**：" + item["opinion"]), 2)
+            self.assertEqual(json.loads(appendix.rsplit("```", 1)[0]), [item, item])
+        saved = src.read_bytes()
+        self.assertEqual(self.run_cli("review", "ingest", src, "--output", src).returncode, 2)
+        self.assertEqual(src.read_bytes(), saved)
+        previous = out.read_bytes()
+        for bad in [None, [], dict(item, severity="紧急"), dict(item, id=" "),
+                    dict(item, opinion="  "), dict(item, kind="other"), dict(item, ts=4)]:
+            with self.subTest(invalid=bad):
+                src = self.write_json("op.json", {"opinions":[item, bad]})
+                proc = self.run_cli("review", "ingest", src, "--output", out)
+                self.assertEqual(proc.returncode, 1)
+                self.assertIn("opinions[1]", proc.stderr)
+                self.assertNotIn("Traceback", proc.stderr)
+                self.assertEqual(out.read_bytes(), previous)
+
     @unittest.skipUnless(shutil.which("node"), "需要 Node.js")
     def test_same_origin_keeps_chinese_runs_and_versions_separate(self):
         self.browser("storage")
